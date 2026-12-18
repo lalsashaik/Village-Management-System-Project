@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BellOff,
+  Calendar,
+  MapPin,
+  Paperclip,
+  RefreshCw,
+  Search,
+  Building2,
+} from 'lucide-react';
+import { PageHeader } from '../../components/common/PageHeader';
+import { Loading } from '../../components/common/Loading';
+import { Button } from '../../components/common/Button';
+import { CategoryFilterButton } from '../../components/common/CategoryFilterButton';
+import { PortalContextBanner } from '../../components/services/PortalContextBanner';
+import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
+import {
+  ANNOUNCEMENT_CATEGORIES,
+  NEWS_EVENT_CATEGORIES,
+  fetchPublicAnnouncements,
+  fetchPublicNewsEvents,
+} from '../../services/editorialService';
+
+function formatShortDate(iso) {
+  if (!iso) return 'Published';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return String(iso);
+  return new Date(ms).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function AnnouncementsPage() {
+  const ctx = useOptionalPanchayatContext();
+  const [state, setState] = useState({ loading: true, items: [], error: null });
+  const [selectedKind, setSelectedKind] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedDistrict, setSelectedDistrict] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const loadData = async () => {
+    setState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const scopeParams = ctx.hasRouteContext
+        ? {
+            districtId: ctx.district?.districtId,
+            mandalId: ctx.mandal?.mandalId,
+            panchayatId: ctx.panchayat?.panchayatId,
+          }
+        : {};
+      const [annRes, newsRes] = await Promise.all([
+        fetchPublicAnnouncements(scopeParams),
+        fetchPublicNewsEvents(scopeParams),
+      ]);
+      const merged = [
+        ...(annRes.items || []).map((item) => ({ ...item, itemKind: 'announcement' })),
+        ...(newsRes.items || []).map((item) => ({ ...item, itemKind: 'news' })),
+      ].sort(
+        (a, b) =>
+          Date.parse(b.publishedAt || b.eventDate || b.createdAt || 0) -
+          Date.parse(a.publishedAt || a.eventDate || a.createdAt || 0)
+      );
+      setState({ loading: false, items: merged, error: null });
+    } catch {
+      setState({
+        loading: false,
+        items: [],
+        error: 'Unable to load announcements and news right now. Please try again.',
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (ctx.hasRouteContext && ctx.loading) return;
+    loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    ctx.hasRouteContext,
+    ctx.loading,
+    ctx.district?.districtId,
+    ctx.mandal?.mandalId,
+    ctx.panchayat?.panchayatId,
+  ]);
+
+  const districtOptions = useMemo(() => {
+    const set = new Set(state.items.map((i) => i.districtName).filter(Boolean));
+    return ['All', ...Array.from(set)];
+  }, [state.items]);
+
+  const categoryOptions = useMemo(
+    () => Array.from(new Set([...ANNOUNCEMENT_CATEGORIES, ...NEWS_EVENT_CATEGORIES])),
+    []
+  );
+
+  const filtered = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return state.items.filter((item) => {
+      if (selectedKind === 'Announcements' && item.itemKind !== 'announcement') return false;
+      if (selectedKind === 'News & Events' && item.itemKind !== 'news') return false;
+      if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
+      if (!ctx.hasRouteContext && selectedDistrict !== 'All' && item.districtName !== selectedDistrict) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${item.title || ''} ${item.description || ''} ${item.issuingAuthority || ''} ${
+        item.organizingAuthority || ''
+      } ${item.eventLocation || ''} ${item.villageName || ''} ${item.mandalName || ''} ${
+        item.districtName || ''
+      }`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [state.items, selectedKind, selectedCategory, selectedDistrict, searchTerm, ctx.hasRouteContext]);
+
+  const buildDetailPath = (item) => {
+    const sub = item.itemKind === 'news' ? 'news-events' : 'announcements';
+    return ctx.portalBaseUrl
+      ? `${ctx.portalBaseUrl}/${sub}/${encodeURIComponent(item.recordId)}`
+      : `/public/${sub}/${encodeURIComponent(item.recordId)}`;
+  };
+
+  return (
+    <>
+      {ctx.hasRouteContext && (
+        <PortalContextBanner
+          district={ctx.district}
+          mandal={ctx.mandal}
+          panchayat={ctx.panchayat}
+          portalBackUrl={ctx.portalBaseUrl}
+        />
+      )}
+
+      <PageHeader
+        eyebrow="Public Notices & Circulars"
+        title="Announcements"
+        description={
+          ctx.panchayat?.panchayatName
+            ? `Published government, Panchayat, and emergency announcements for ${ctx.panchayat.panchayatName}.`
+            : 'Published government announcements, scheme updates, emergency alerts, and village notices across Andhra Pradesh.'
+        }
+      />
+
+      <section className="py-5 sm:py-7">
+        <div className="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+          {/* Search & Filter Controls */}
+          <div className="rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 shadow-xs backdrop-blur-xs sm:p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="relative flex-1">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search announcements and news by title, keyword, authority, or village..."
+                  aria-label="Search announcements and news"
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {!ctx.hasRouteContext && (
+                  <CategoryFilterButton
+                    label="District"
+                    options={districtOptions}
+                    selectedValue={selectedDistrict}
+                    onChange={setSelectedDistrict}
+                  />
+                )}
+                <CategoryFilterButton
+                  label="Type"
+                  options={['All', 'Announcements', 'News & Events']}
+                  selectedValue={selectedKind}
+                  onChange={setSelectedKind}
+                />
+                <CategoryFilterButton
+                  label="Filter"
+                  options={categoryOptions}
+                  selectedValue={selectedCategory}
+                  onChange={setSelectedCategory}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Content */}
+          {state.loading ? (
+            <Loading label="Loading published announcements..." />
+          ) : state.error ? (
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
+              <p className="text-sm font-semibold text-red-900">{state.error}</p>
+              <div className="mt-4">
+                <Button variant="secondary" size="sm" leftIcon={RefreshCw} onClick={loadData}>
+                  Retry
+                </Button>
+              </div>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/95 p-10 text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-[#64748B]">
+                <BellOff className="h-6 w-6" aria-hidden="true" />
+              </div>
+              <h2 className="mt-4 text-lg font-bold text-[#1E293B]">
+                No Active Announcements Published
+              </h2>
+              <p className="mx-auto mt-2 max-w-md text-sm text-[#64748B]">
+                Verified and published non-expired announcements for this filter will appear here automatically.
+              </p>
+              <div className="mt-5 flex justify-center gap-3">
+                {(selectedCategory !== 'All' || searchTerm) && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSelectedKind('All');
+                      setSelectedCategory('All');
+                      setSelectedDistrict('All');
+                      setSearchTerm('');
+                    }}
+                  >
+                    Reset Filters
+                  </Button>
+                )}
+                <Button variant="primary" size="sm" leftIcon={RefreshCw} onClick={loadData}>
+                  Refresh
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+              {filtered.map((item) => {
+                const isImportant =
+                  item.isImportant ||
+                  item.category === 'Emergency Announcements' ||
+                  item.category === 'Important Administrative Notices';
+                const attachmentCount =
+                  (item.attachments?.images?.length || 0) +
+                  (item.attachments?.documents?.length || 0);
+                const coverImage = item.attachments?.images?.[0]?.publicImageUrl || item.imageUrl || null;
+                const authority = item.issuingAuthority || item.organizingAuthority;
+
+                return (
+                  <article
+                    key={`${item.itemKind}_${item.recordId}`}
+                    className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white/95 p-6 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${
+                      isImportant
+                        ? 'border-amber-300 ring-1 ring-amber-200'
+                        : 'border-[#E2E8F0] hover:border-[#166534]/35'
+                    }`}
+                  >
+                    <div>
+                      {coverImage && (
+                        <img
+                          src={coverImage}
+                          alt={item.title}
+                          className="mb-4 h-40 w-full rounded-xl object-cover border border-[#E2E8F0]"
+                        />
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${
+                            isImportant
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-emerald-50 text-[#166534]'
+                          }`}
+                        >
+                          {isImportant && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
+                          {item.category || (item.itemKind === 'news' ? 'News & Events' : 'Announcement')}
+                        </span>
+
+                        {isImportant && (
+                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase text-red-700 ring-1 ring-red-200">
+                            Important
+                          </span>
+                        )}
+                      </div>
+
+                      <h2 className="mt-4 text-base font-bold text-[#1E293B] sm:text-lg">
+                        {item.title}
+                      </h2>
+
+                      <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[#64748B]">
+                        {item.description}
+                      </p>
+
+                      <div className="mt-4 space-y-1.5 text-xs text-[#475569]">
+                        <p className="flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" />
+                          <span>
+                            {item.eventDate
+                              ? `Event: ${formatShortDate(item.eventDate)}`
+                              : `Published: ${formatShortDate(item.publishedAt || item.createdAt)}`}
+                            {item.expiryAt ? ` • Valid until ${formatShortDate(item.expiryAt)}` : ''}
+                          </span>
+                        </p>
+                        {authority && (
+                          <p className="flex items-center gap-1.5">
+                            <Building2 className="h-3.5 w-3.5 text-[#166534]" aria-hidden="true" />
+                            <span>{authority}</span>
+                          </p>
+                        )}
+                        <p className="flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#166534]" aria-hidden="true" />
+                          <span>
+                            {item.eventLocation ? `${item.eventLocation} • ` : ''}
+                            {[item.villageName, item.mandalName, item.districtName]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex items-center justify-between border-t border-[#E2E8F0] pt-4">
+                      {attachmentCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B]">
+                          <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                          {attachmentCount} attachment{attachmentCount > 1 ? 's' : ''}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold uppercase text-[#166534]">
+                          {item.itemKind === 'news' ? 'News / Event' : 'Announcement'}
+                        </span>
+                      )}
+
+                      <Link
+                        to={buildDetailPath(item)}
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#166534] hover:text-[#14532D]"
+                      >
+                        <span>View Details</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+    </>
+  );
+}
+
+export default AnnouncementsPage;

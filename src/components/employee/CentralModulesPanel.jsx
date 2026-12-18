@@ -1,0 +1,528 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Database,
+  Edit3,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  getDistricts,
+  getMandalsByDistrict,
+  getPanchayatsByMandal,
+} from '../../services/locationService';
+import {
+  deleteCentralModuleRecord,
+  fetchCentralModuleRecords,
+  saveCentralModuleRecord,
+} from '../../services/portalApiService';
+import { Button } from '../common/Button';
+
+const MODULE_TABS = [
+  { key: 'panchayat_info', label: 'Panchayat Profiles', dept: 'Panchayat' },
+  { key: 'citizen_services', label: 'Citizen Services', dept: 'General' },
+  { key: 'government_schemes', label: 'Government Schemes', dept: 'Welfare' },
+  { key: 'grievances_info', label: 'Public Grievances', dept: 'Panchayat' },
+  { key: 'infrastructure', label: 'Development & Infrastructure', dept: 'Infrastructure' },
+  { key: 'education', label: 'Education', dept: 'Education' },
+  { key: 'health', label: 'Health & Sanitation', dept: 'Health' },
+  { key: 'agriculture', label: 'Agriculture & Crops', dept: 'Agriculture' },
+  { key: 'animal_husbandry', label: 'Animal Husbandry', dept: 'Animal Husbandry' },
+  { key: 'welfare', label: 'Welfare Programmes', dept: 'Welfare' },
+];
+
+export function CentralModulesPanel({ employee, initialModule = null }) {
+  const roleDef = employee?.roleDef;
+
+  const visibleModules = useMemo(() => {
+    const allowedDepts = roleDef?.allowedDepartments;
+    if (!Array.isArray(allowedDepts) || allowedDepts.length === 0) return MODULE_TABS;
+    const set = new Set([...allowedDepts, ...(employee?.department ? [employee.department] : [])].map((d) => d.toLowerCase()));
+    return MODULE_TABS.filter((m) => set.has(m.dept.toLowerCase()) || m.key === 'government_schemes');
+  }, [roleDef?.allowedDepartments, employee?.department]);
+
+  const [activeModule, setActiveModule] = useState(
+    () =>
+      (initialModule && visibleModules.some((m) => m.key === initialModule)
+        ? initialModule
+        : visibleModules[0]?.key) || 'panchayat_info'
+  );
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [alert, setAlert] = useState(null);
+
+  const [districts, setDistricts] = useState([]);
+  const [mandals, setMandals] = useState([]);
+  const [villages, setVillages] = useState([]);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [scopeLevel, setScopeLevel] = useState(
+    roleDef?.scopeLevel === 'state' ? 'state' : roleDef?.scopeLevel || 'village'
+  );
+  const [districtId, setDistrictId] = useState(employee?.districtId || '');
+  const [mandalId, setMandalId] = useState(employee?.mandalId || '');
+  const [villageId, setVillageId] = useState(employee?.villageId || employee?.panchayatId || '');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [eligibility, setEligibility] = useState('');
+  const [benefits, setBenefits] = useState('');
+  const [requiredDocuments, setRequiredDocuments] = useState('');
+  const [officialUrl, setOfficialUrl] = useState('');
+  const [officeAddress, setOfficeAddress] = useState('');
+  const [officePhone, setOfficePhone] = useState('');
+  const [publishDirectly, setPublishDirectly] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const lockDistrict = Boolean(roleDef && roleDef.scopeLevel !== 'state' && employee?.districtId);
+  const lockMandal = Boolean(
+    roleDef && ['mandal', 'village'].includes(roleDef.scopeLevel) && employee?.mandalId
+  );
+  const lockVillage = Boolean(
+    roleDef && roleDef.scopeLevel === 'village' && (employee?.villageId || employee?.panchayatId)
+  );
+
+  useEffect(() => {
+    if (visibleModules.length > 0 && !visibleModules.some((m) => m.key === activeModule)) {
+      setActiveModule(visibleModules[0].key);
+    }
+  }, [visibleModules, activeModule]);
+
+  useEffect(() => {
+    getDistricts()
+      .then((res) => setDistricts(res.items || []))
+      .catch(() => setDistricts([]));
+  }, []);
+
+  useEffect(() => {
+    if (!districtId) {
+      setMandals([]);
+      return;
+    }
+    getMandalsByDistrict(districtId)
+      .then((res) => setMandals(res.items || []))
+      .catch(() => setMandals([]));
+  }, [districtId]);
+
+  useEffect(() => {
+    if (!districtId || !mandalId) {
+      setVillages([]);
+      return;
+    }
+    getPanchayatsByMandal(districtId, mandalId)
+      .then((res) => setVillages(res.items || []))
+      .catch(() => setVillages([]));
+  }, [districtId, mandalId]);
+
+  const loadRecords = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await fetchCentralModuleRecords(activeModule, search);
+      setRecords(list);
+    } catch (err) {
+      setAlert({ type: 'error', text: err.message });
+    } finally {
+      setLoading(false);
+    }
+  }, [activeModule, search]);
+
+  useEffect(() => {
+    loadRecords();
+  }, [loadRecords]);
+
+  const currentMeta = MODULE_TABS.find((m) => m.key === activeModule) || MODULE_TABS[0];
+
+  const openEditor = (rec = null) => {
+    setEditing(rec);
+    setScopeLevel(rec?.scopeLevel || (roleDef?.scopeLevel === 'state' ? 'village' : roleDef?.scopeLevel || 'village'));
+    if (rec?.districtId) setDistrictId(rec.districtId);
+    if (rec?.mandalId) setMandalId(rec.mandalId);
+    if (rec?.villageId || rec?.panchayatId) setVillageId(rec.villageId || rec.panchayatId);
+    setTitle(rec?.title || rec?.serviceName || rec?.schemeName || rec?.name || '');
+    setDescription(rec?.description || '');
+    setEligibility(rec?.eligibility || '');
+    setBenefits(rec?.benefits || '');
+    setRequiredDocuments(rec?.requiredDocuments || '');
+    setOfficialUrl(rec?.officialUrl || '');
+    setOfficeAddress(rec?.officeAddress || '');
+    setOfficePhone(rec?.officePhone || '');
+    setPublishDirectly(rec ? rec.status !== 'draft' : true);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setAlert(null);
+    try {
+      await saveCentralModuleRecord(activeModule, {
+        recordId: editing?.recordId,
+        scopeLevel,
+        districtId,
+        mandalId,
+        villageId,
+        department: currentMeta.dept,
+        title,
+        description,
+        eligibility,
+        benefits,
+        requiredDocuments,
+        officialUrl,
+        officeAddress,
+        officePhone,
+        publishDirectly,
+      });
+      setModalOpen(false);
+      setAlert({
+        type: 'success',
+        text: `Saved "${title}" under ${currentMeta.label}.`,
+      });
+      loadRecords();
+    } catch (err) {
+      setAlert({ type: 'error', text: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (rec) => {
+    try {
+      await deleteCentralModuleRecord(activeModule, rec.recordId);
+      setRecords((prev) => prev.filter((item) => item.recordId !== rec.recordId));
+      setAlert({ type: 'success', text: `Deleted "${rec.title || rec.recordId}".` });
+    } catch (err) {
+      setAlert({ type: 'error', text: err.message });
+    }
+  };
+
+  return (
+    <section className="space-y-5">
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-[#166534]">
+              <Database className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-[#1E293B]">
+                Centralized Citizen &amp; Village Data Modules
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                Manage Panchayat info, Citizen Services, Government Schemes, Grievances,
+                Development, Education, Health, Agriculture, and Animal Husbandry in Firebase RTDB.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" leftIcon={RefreshCw} onClick={loadRecords}>
+              Refresh
+            </Button>
+            {roleDef?.canUpload && employee?.officeStatus !== 'relieved' && (
+              <Button size="sm" leftIcon={Plus} onClick={() => openEditor(null)}>
+                Add Record
+              </Button>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 border-t border-[#E2E8F0] pt-4">
+          {visibleModules.map((mod) => (
+            <button
+              key={mod.key}
+              type="button"
+              onClick={() => setActiveModule(mod.key)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                activeModule === mod.key
+                  ? 'bg-[#166534] text-white'
+                  : 'border border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:text-[#166534]'
+              }`}
+            >
+              {mod.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Search ${currentMeta.label.toLowerCase()}...`}
+            className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs text-[#1E293B]"
+          />
+        </div>
+      </div>
+
+      {alert && (
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-3 text-xs font-medium ${
+            alert.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
+              : 'border-red-200 bg-red-50 text-red-700'
+          }`}
+        >
+          {alert.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{alert.text}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center text-xs text-[#64748B]">
+          Loading {currentMeta.label.toLowerCase()}...
+        </div>
+      ) : records.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center text-xs text-[#64748B]">
+          No {currentMeta.label.toLowerCase()} entries found within your scope yet.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {records.map((rec) => (
+            <article
+              key={rec.recordId}
+              className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#166534]">
+                    {rec.status || 'published'}
+                  </span>
+                  <span className="text-[11px] font-mono text-[#64748B]">{rec.recordId}</span>
+                </div>
+                <h3 className="mt-2 text-sm font-bold text-[#1E293B]">
+                  {rec.title || rec.serviceName || rec.schemeName || rec.name}
+                </h3>
+                <p className="mt-1 line-clamp-2 text-xs text-[#475569]">{rec.description}</p>
+                <p className="mt-2 text-[11px] text-[#64748B]">
+                  {[rec.villageName || rec.villageId, rec.mandalName || rec.mandalId, rec.districtName || rec.districtId]
+                    .filter(Boolean)
+                    .join(' > ') || 'Andhra Pradesh'}
+                </p>
+              </div>
+
+              <div className="mt-4 flex justify-end gap-2 border-t border-[#E2E8F0] pt-3">
+                <button
+                  type="button"
+                  onClick={() => openEditor(rec)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] px-2.5 py-1 text-xs font-semibold text-[#1E293B] hover:border-[#166534] cursor-pointer"
+                >
+                  <Edit3 className="h-3.5 w-3.5" /> Edit
+                </button>
+                {roleDef?.canDeleteAny && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(rec)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#E2E8F0] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
+              <h3 className="text-base font-bold text-[#1E293B]">
+                {editing ? `Edit ${currentMeta.label}` : `Add ${currentMeta.label}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-[#64748B] hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="overflow-y-auto p-6 space-y-4">
+              {roleDef?.scopeLevel !== 'village' && (
+                <select
+                  value={scopeLevel}
+                  onChange={(e) => setScopeLevel(e.target.value)}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2 text-xs font-semibold"
+                >
+                  <option value="village">Village / Panchayat Specific</option>
+                  {['state', 'district', 'mandal'].includes(roleDef?.scopeLevel) && (
+                    <option value="mandal">Mandal Level</option>
+                  )}
+                  {['state', 'district'].includes(roleDef?.scopeLevel) && (
+                    <option value="district">District Level</option>
+                  )}
+                  {roleDef?.scopeLevel === 'state' && (
+                    <option value="state">Statewide (Andhra Pradesh)</option>
+                  )}
+                </select>
+              )}
+
+              {scopeLevel !== 'state' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <select
+                    value={districtId}
+                    disabled={lockDistrict}
+                    onChange={(e) => {
+                      setDistrictId(e.target.value);
+                      setMandalId('');
+                      setVillageId('');
+                    }}
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                  >
+                    <option value="">District</option>
+                    {districts.map((d) => (
+                      <option key={d.districtId} value={d.districtId}>
+                        {d.districtName}
+                      </option>
+                    ))}
+                  </select>
+
+                  {scopeLevel !== 'district' && (
+                    <select
+                      value={mandalId}
+                      disabled={lockMandal || !districtId}
+                      onChange={(e) => {
+                        setMandalId(e.target.value);
+                        setVillageId('');
+                      }}
+                      className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                    >
+                      <option value="">Mandal</option>
+                      {mandals.map((m) => (
+                        <option key={m.mandalId} value={m.mandalId}>
+                          {m.mandalName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {scopeLevel === 'village' && (
+                    <select
+                      value={villageId}
+                      disabled={lockVillage || !mandalId}
+                      onChange={(e) => setVillageId(e.target.value)}
+                      className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                    >
+                      <option value="">Village / Panchayat</option>
+                      {villages.map((v) => (
+                        <option key={v.panchayatId} value={v.panchayatId}>
+                          {v.panchayatName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[#1E293B]">Title / Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#1E293B]">Description *</label>
+                <textarea
+                  rows={3}
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3.5 py-2 text-xs"
+                />
+              </div>
+
+              {['citizen_services', 'government_schemes', 'welfare', 'agriculture'].includes(
+                activeModule
+              ) && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={eligibility}
+                    onChange={(e) => setEligibility(e.target.value)}
+                    placeholder="Eligibility criteria (optional)"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={benefits}
+                    onChange={(e) => setBenefits(e.target.value)}
+                    placeholder="Benefits / Coverage (optional)"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={requiredDocuments}
+                    onChange={(e) => setRequiredDocuments(e.target.value)}
+                    placeholder="Required documents (optional)"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="url"
+                    value={officialUrl}
+                    onChange={(e) => setOfficialUrl(e.target.value)}
+                    placeholder="Official URL (https://...)"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+
+              {activeModule === 'panchayat_info' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={officeAddress}
+                    onChange={(e) => setOfficeAddress(e.target.value)}
+                    placeholder="Panchayat Office Address"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={officePhone}
+                    onChange={(e) => setOfficePhone(e.target.value)}
+                    placeholder="Official Office Phone"
+                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-semibold text-[#166534] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={publishDirectly}
+                  onChange={(e) => setPublishDirectly(e.target.checked)}
+                />
+                <span>Publish Directly to Public Portal (live immediately under ID: {employee?.employeeId})</span>
+              </label>
+
+              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+                <Button type="button" variant="secondary" size="sm" onClick={() => setModalOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Record'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

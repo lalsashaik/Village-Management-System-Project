@@ -1,0 +1,63 @@
+import express from 'express';
+import cors from 'cors';
+import { serverConfig } from './config/env.js';
+import { getFirebaseAdmin } from './config/firebaseAdmin.js';
+import driveRoutes from './routes/driveRoutes.js';
+import contentRoutes from './routes/contentRoutes.js';
+import employeeRoutes from './routes/employeeRoutes.js';
+import administrationRoutes from './routes/administrationRoutes.js';
+import portalRoutes from './routes/portalRoutes.js';
+import certificateRoutes from './routes/certificateRoutes.js';
+import { hydrateDriveTokensFromFirebase } from './services/googleDriveService.js';
+
+export function createApp() {
+  const app = express();
+
+  app.use(
+    cors({
+      origin: [serverConfig.frontendOrigin, 'http://127.0.0.1:5173'],
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: true }));
+
+  app.get('/api/health', (_req, res) => {
+    const { configured, error } = getFirebaseAdmin();
+    res.json({
+      service: 'vms-ap-drive-server',
+      status: 'ok',
+      firebaseProjectId: serverConfig.firebase.projectId,
+      firebaseAdminConfigured: configured,
+      firebaseAdminError: configured ? null : error,
+      driveAuthMode: serverConfig.drive.authMode,
+      rootFolderConfigured: Boolean(serverConfig.drive.rootFolderId),
+    });
+  });
+
+  app.use('/api', driveRoutes);
+  app.use('/api', contentRoutes);
+  app.use('/api', employeeRoutes);
+  app.use('/api', administrationRoutes);
+  app.use('/api', portalRoutes);
+  app.use('/api', certificateRoutes);
+
+  return app;
+}
+
+const isMainModule =
+  process.argv[1] && process.argv[1].toLowerCase().endsWith('server\\index.js') ||
+  (process.argv[1] && process.argv[1].toLowerCase().endsWith('server/index.js'));
+
+if (isMainModule) {
+  hydrateDriveTokensFromFirebase().finally(() => {
+    const app = createApp();
+    app.listen(serverConfig.port, () => {
+      console.log(
+        `[VMS-AP Drive API] Listening on http://localhost:${serverConfig.port} (Firebase: ${serverConfig.firebase.projectId})`
+      );
+    });
+  });
+}
+
+export default createApp;

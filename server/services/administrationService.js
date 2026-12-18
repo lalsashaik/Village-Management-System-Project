@@ -1,0 +1,1273 @@
+import crypto from 'node:crypto';
+import { getFirebaseAdmin } from '../config/firebaseAdmin.js';
+import { authorizeEmployeeTarget } from '../config/roles.js';
+import { serverConfig } from '../config/env.js';
+import { validateUploadedFile } from './validationService.js';
+import { resolveFirebaseLocationHierarchy } from './rtdbLocationResolver.js';
+import {
+  ensureHierarchyFolders,
+  extractDriveFolderId,
+  uploadFileToDrive,
+} from './googleDriveService.js';
+import {
+  VERIFIED_CHIEF_MINISTERS_AP,
+  VERIFIED_PR_MINISTERS_AP,
+} from '../data/apAdminHistoryDefaults.js';
+
+function buildPublicMediaUrl(driveFileId) {
+  const prefix = serverConfig.publicApiBaseUrl || '';
+  return `${prefix}/api/drive/public/media/${encodeURIComponent(driveFileId)}`;
+}
+
+function toDashKey(val) {
+  return String(val || '').trim().replace(/[.#$\s[\]]+/g, '-');
+}
+
+function normalizeToken(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+async function resolveLocalAdminDistrictKey(db, districtId, districtName = '') {
+  const candidates = Array.from(
+    new Set([toDashKey(districtId), districtId, toDashKey(districtName), districtName].filter(Boolean))
+  );
+  for (const cand of candidates) {
+    const snap = await db.ref(`local-admin-data/${cand}`).get().catch(() => null);
+    if (snap?.exists()) return cand;
+  }
+  return toDashKey(districtName || districtId);
+}
+
+/**
+ * Resolves verified official District, Mandal, and Village/Panchayat names cleanly for
+ * public administration lookups without failing if optional hierarchy params are omitted.
+ */
+async function resolvePublicLocationMetadata(db, { districtId, mandalId, panchayatId }) {
+  const result = {
+    districtId: districtId || '',
+    districtName: districtId || '',
+    mandalId: mandalId || '',
+    mandalName: mandalId || '',
+    panchayatId: panchayatId || '',
+    panchayatName: panchayatId || '',
+  };
+
+  if (districtId) {
+    try {
+      const [normDist, legDist] = await Promise.all([
+        db.ref(`locations/districts/${districtId}`).get(),
+        db.ref(`geography_metadata/${districtId}/names/en`).get(),
+      ]);
+      if (normDist.exists() && normDist.val()?.districtName) {
+        result.districtName = normDist.val().districtName;
+      } else if (legDist.exists() && legDist.val()) {
+        result.districtName = legDist.val();
+      }
+    } catch {
+      // Keep raw ID
+    }
+  }
+
+  if (mandalId) {
+    try {
+      const [normMnd, legMnd] = await Promise.all([
+        db.ref(`locations/mandals/${mandalId}`).get(),
+        districtId ? db.ref(`geography_metadata/${districtId}/${mandalId}/names/en`).get() : null,
+      ]);
+      if (normMnd?.exists() && normMnd.val()?.mandalName) {
+        result.mandalName = normMnd.val().mandalName;
+      } else if (legMnd?.exists() && legMnd.val()) {
+        result.mandalName = legMnd.val();
+      }
+    } catch {
+      // Keep raw ID
+    }
+  }
+
+  if (panchayatId) {
+    try {
+      const [normPanch, legPanch] = await Promise.all([
+        db.ref(`locations/panchayats/${panchayatId}`).get(),
+        districtId && mandalId
+          ? db.ref(`geography_metadata/${districtId}/${mandalId}/${panchayatId}/names/en`).get()
+          : null,
+      ]);
+      if (normPanch?.exists() && normPanch.val()?.panchayatName) {
+        result.panchayatName = normPanch.val().panchayatName;
+      } else if (legPanch?.exists() && legPanch.val()) {
+        result.panchayatName = legPanch.val();
+      }
+    } catch {
+      // Keep raw ID
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Uploads an official administration portrait directly to Google Drive (`visibility: 'public'`),
+ * without writing any intermediate `driveFiles` or `fileAuditLogs` records into Firebase RTDB.
+ */
+async function uploadOfficialPhotoToDrive({
+  file,
+  scopeLevel,
+  districtId,
+  mandalId,
+  villageId,
+  constituencyId,
+  existingFolderId,
+  driveBackupFolder,
+  title,
+}) {
+  if (!file) return null;
+
+  const validation = validateUploadedFile(file, 'Images');
+  if (!validation.valid) {
+    const err = new Error(validation.error);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const preferredFolderId =
+    extractDriveFolderId(existingFolderId) || extractDriveFolderId(driveBackupFolder);
+
+  const locationInfo = await resolveFirebaseLocationHierarchy({
+    scopeLevel,
+    districtId,
+    mandalId,
+    villageId,
+    constituencyId,
+    existingFolderId: preferredFolderId || null,
+  });
+
+  let driveCtx;
+  try {
+    driveCtx = await ensureHierarchyFolders(locationInfo, 'Administration');
+  } catch (err) {
+    if (preferredFolderId) {
+      driveCtx = await ensureHierarchyFolders(
+        { ...locationInfo, existingFolderId: null },
+        'Administration'
+      );
+    } else {
+      throw err;
+    }
+  }
+
+  const uploaded = await uploadFileToDrive({
+    drive: driveCtx.drive,
+    folderId: driveCtx.categoryFolderId,
+    fileName: validation.cleanFileName,
+    mimeType: validation.mimeType,
+    buffer: file.buffer,
+    description: `${scopeLevel} administration photo for ${title}`,
+    appProperties: {
+      visibility: 'public',
+      module: 'administration',
+      scopeLevel: String(scopeLevel || 'village'),
+    },
+  });
+
+  return {
+    driveFileId: uploaded.id,
+    folderPath: driveCtx.folderPath,
+    photoUrl: buildPublicMediaUrl(uploaded.id),
+  };
+}
+
+function sanitizeOfficialCard(item, defaults = {}) {
+  if (!item || typeof item !== 'object') return null;
+  const fullName = String(item.fullName || '').trim();
+  const designationTitle = String(
+    item.designationTitle || item.designation || item.role || defaults.designationTitle || ''
+  ).trim();
+  if (!fullName && !designationTitle) return null;
+
+  const cleanEmail =
+    item.emailId && item.emailId !== 'N/A' && item.emailId !== 'email@gmail.com'
+      ? String(item.emailId).trim()
+      : '';
+  const cleanPhone =
+    item.mobileNumber && item.mobileNumber !== 'N/A' ? String(item.mobileNumber).trim() : '';
+
+  const fullNameWithSalutation =
+    item.salutation && !fullName.startsWith(item.salutation)
+      ? `${item.salutation} ${fullName}`.trim()
+      : fullName;
+
+  return {
+    recordId: item.recordId || defaults.recordId || '',
+    category: defaults.category || item.category || '',
+    roleKey: item.roleKey || defaults.roleKey || '',
+    fullName: fullNameWithSalutation || 'Official',
+    designationTitle: designationTitle || 'Public Official',
+    constituency: item.constituency || defaults.constituency || '',
+    department: item.department || defaults.department || '',
+    assignedWard: item.assignedWard || '',
+    additionalPortfolios:
+      item.additionalPortfolios && item.additionalPortfolios !== 'None Assigned'
+        ? item.additionalPortfolios
+        : '',
+    termStarted: item.termStarted || item.joiningDate || '',
+    termEnded: item.termEnded || (item.status === 'Active' ? 'Active / Incumbent' : ''),
+    gender: item.gender || '',
+    mobileNumber: cleanPhone,
+    emailId: cleanEmail,
+    photoUrl: item.photoUrl || item.photoUrlCustom || null,
+    orderRank:
+      item.orderNumber !== undefined
+        ? Number(item.orderNumber)
+        : item.orderRank !== undefined
+        ? Number(item.orderRank)
+        : defaults.orderRank ?? 999,
+  };
+}
+
+function sanitizeHistoryEntry(item, idx = 0) {
+  if (!item || typeof item !== 'object') return null;
+  // Intentionally omits `photoUrl`, `photoUrlCustom`, `driveFileId` — lists do not render photos
+  return {
+    recordId: item.recordId || `hist_${idx + 1}`,
+    serialNo: item.serialNo !== undefined && item.serialNo !== '' ? Number(item.serialNo) : idx + 1,
+    era: item.era || '',
+    fullName: String(item.fullName || '').trim(),
+    designationTitle: item.designationTitle || '',
+    party: item.party || '',
+    termStarted: item.termStarted || '',
+    termEnded: item.termEnded || '',
+    duration: item.duration || '',
+    remarks: item.remarks || '',
+    isCurrent:
+      Boolean(item.isCurrent) ||
+      /present|incumbent|active/i.test(String(item.termEnded || '')),
+  };
+}
+
+/**
+ * Resolves Assembly (MLA) and Parliamentary (MP) constituency IDs matching a District/Mandal/Village.
+ */
+function findMatchingConstituencies(geoMap = {}, loc = {}) {
+  const distTokens = new Set([normalizeToken(loc.districtId), normalizeToken(loc.districtName)].filter(Boolean));
+  const mndTokens = new Set([normalizeToken(loc.mandalId), normalizeToken(loc.mandalName)].filter(Boolean));
+  const vilTokens = new Set([normalizeToken(loc.panchayatId), normalizeToken(loc.panchayatName)].filter(Boolean));
+
+  const matchNode = (node) => {
+    if (!node || typeof node !== 'object') return false;
+    const assocVillages = Array.isArray(node.associatedVillages) ? node.associatedVillages : [];
+    if (
+      vilTokens.size > 0 &&
+      assocVillages.some(
+        (v) =>
+          vilTokens.has(normalizeToken(v?.villageName)) &&
+          (mndTokens.size === 0 || mndTokens.has(normalizeToken(v?.parentMandal)))
+      )
+    ) {
+      return true;
+    }
+
+    const assocMandals = Array.isArray(node.associatedMandals) ? node.associatedMandals : [];
+    if (
+      mndTokens.size > 0 &&
+      assocMandals.some(
+        (m) =>
+          mndTokens.has(normalizeToken(m?.mandalName)) &&
+          (distTokens.size === 0 || distTokens.has(normalizeToken(m?.parentDistrict)))
+      )
+    ) {
+      return true;
+    }
+
+    // Fallback: district-level match when mandal is omitted
+    if (mndTokens.size === 0 && distTokens.size > 0) {
+      const assocDists = Array.isArray(node.associatedDistricts) ? node.associatedDistricts : [];
+      if (assocDists.some((d) => distTokens.has(normalizeToken(d)))) return true;
+    }
+    return false;
+  };
+
+  const assemblyMatches = [];
+  for (const [id, node] of Object.entries(geoMap['assembly-constituencies'] || {})) {
+    if (matchNode(node)) {
+      assemblyMatches.push({ constituencyId: id, name: node?.names?.en || id, nameTe: node?.names?.te || '' });
+    }
+  }
+
+  const parliamentaryMatches = [];
+  for (const [id, node] of Object.entries(geoMap['parliamentary-constituencies'] || {})) {
+    if (matchNode(node)) {
+      parliamentaryMatches.push({ constituencyId: id, name: node?.names?.en || id, nameTe: node?.names?.te || '' });
+    }
+  }
+
+  return { assemblyMatches, parliamentaryMatches };
+}
+
+/**
+ * Public Sanitized Administration Directory API
+ * Returns all 7 sub-sections requested for Public Portal:
+ *  1. Higher Administration (Current State Executive + MP + MLA, WITH photos)
+ *  2. District Level Administration (Current District officials, WITH photos)
+ *  3. Mandal Level Administration (Current Mandal officials, WITH photos)
+ *  4. Panchayat Administration (Current Governing Body, Ward Members, Panchayat Staff, Sachivalayam Staff, WITH photos)
+ *  5. List of Chief Ministers (Chronological AP list, NO photos)
+ *  6. List of Panchayat Raj Ministers (Chronological AP list, NO photos)
+ *  7. List of Village Sarpanchs (Chronological Village list, NO photos)
+ */
+export async function getPublicAdministrationDirectory({ districtId = '', mandalId = '', panchayatId = '' }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const loc = await resolvePublicLocationMetadata(db, { districtId, mandalId, panchayatId });
+
+  const distCandidates = Array.from(
+    new Set([loc.districtId, loc.districtName, toDashKey(loc.districtId), toDashKey(loc.districtName)].filter(Boolean))
+  );
+  const mndCandidates = Array.from(
+    new Set([loc.mandalId, loc.mandalName, toDashKey(loc.mandalId), toDashKey(loc.mandalName)].filter(Boolean))
+  );
+  const vilCandidates = Array.from(
+    new Set([loc.panchayatId, loc.panchayatName, toDashKey(loc.panchayatId), toDashKey(loc.panchayatName)].filter(Boolean))
+  );
+
+  // Fetch State + Constituency + Historical Baseline nodes in parallel
+  const [chiefRolesSnap, higherAdminSnap, geoMapSnap, cmHistSnap, prMinHistSnap] = await Promise.all([
+    db.ref('admin-data/cheif-roles').get().catch(() => null),
+    db.ref('higher-admin-data').get().catch(() => null),
+    db.ref('geography-constituency-map').get().catch(() => null),
+    db.ref('admin-data/history/chief-ministers').get().catch(() => null),
+    db.ref('admin-data/history/panchayat-raj-ministers').get().catch(() => null),
+  ]);
+
+  /* 1. HIGHER ADMINISTRATION (With Photos) */
+  const chiefRolesVal = chiefRolesSnap?.exists() ? chiefRolesSnap.val() : {};
+  const higherAdminVal = higherAdminSnap?.exists() ? higherAdminSnap.val() : {};
+  const geoMapVal = geoMapSnap?.exists() ? geoMapSnap.val() : {};
+
+  const higherOfficials = [];
+  const seenHigherKeys = new Set();
+  const pushHigher = (rawItem, defaults) => {
+    const clean = sanitizeOfficialCard(rawItem, defaults);
+    if (!clean) return;
+    const dedupKey = `${defaults.recordId}:${clean.fullName.toLowerCase()}`;
+    if (seenHigherKeys.has(dedupKey)) return;
+    seenHigherKeys.add(dedupKey);
+    higherOfficials.push(clean);
+  };
+
+  if (chiefRolesVal.chief_minister) {
+    pushHigher(chiefRolesVal.chief_minister?.details || chiefRolesVal.chief_minister, {
+      recordId: 'chief_minister',
+      roleKey: 'chief_minister',
+      designationTitle: 'Chief Minister of Andhra Pradesh',
+      constituency: 'Government of Andhra Pradesh',
+      orderRank: 1,
+    });
+  }
+  if (chiefRolesVal.deputy_chief_minister) {
+    pushHigher(chiefRolesVal.deputy_chief_minister?.details || chiefRolesVal.deputy_chief_minister, {
+      recordId: 'deputy_chief_minister',
+      roleKey: 'deputy_chief_minister',
+      designationTitle: 'Deputy Chief Minister of Andhra Pradesh',
+      constituency: 'Government of Andhra Pradesh',
+      orderRank: 2,
+    });
+  }
+  if (chiefRolesVal.minister_pr_rd) {
+    pushHigher(chiefRolesVal.minister_pr_rd?.details || chiefRolesVal.minister_pr_rd, {
+      recordId: 'minister_pr_rd',
+      roleKey: 'minister_pr_rd',
+      designationTitle: 'Minister of Panchayat Raj & Rural Development',
+      constituency: 'Government of Andhra Pradesh',
+      orderRank: 3,
+    });
+  }
+
+  // Extra state-level officials added by Super Admin
+  Object.entries(chiefRolesVal).forEach(([key, entry]) => {
+    if (['chief_minister', 'deputy_chief_minister', 'minister_pr_rd'].includes(key)) return;
+    pushHigher(entry?.details || entry, {
+      recordId: key,
+      constituency: 'Government of Andhra Pradesh',
+      orderRank: 4,
+    });
+  });
+
+  // Match MP & MLA for the selected location
+  const { assemblyMatches, parliamentaryMatches } = findMatchingConstituencies(geoMapVal, loc);
+
+  parliamentaryMatches.forEach((pc, idx) => {
+    const mpEntry = higherAdminVal?.mp?.[pc.constituencyId];
+    if (mpEntry) {
+      pushHigher(mpEntry.details || mpEntry, {
+        recordId: `mp:${pc.constituencyId}`,
+        roleKey: 'member_of_parliament',
+        designationTitle: 'Member of Parliament (MP)',
+        constituency: `${pc.name} Parliamentary Constituency`,
+        orderRank: 10 + idx,
+      });
+    }
+  });
+
+  assemblyMatches.forEach((ac, idx) => {
+    const mlaEntry = higherAdminVal?.mla?.[ac.constituencyId];
+    if (mlaEntry) {
+      pushHigher(mlaEntry.details || mlaEntry, {
+        recordId: `mla:${ac.constituencyId}`,
+        roleKey: 'member_of_legislative_assembly',
+        designationTitle: 'Member of Legislative Assembly (MLA)',
+        constituency: `${ac.name} Assembly Constituency`,
+        orderRank: 20 + idx,
+      });
+    }
+  });
+
+  higherOfficials.sort((a, b) => a.orderRank - b.orderRank);
+
+  /* 2. DISTRICT LEVEL ADMINISTRATION (With Photos) */
+  const districtOfficials = [];
+  for (const dKey of distCandidates) {
+    const snap = await db.ref(`vms/administration/district/${dKey}`).get().catch(() => null);
+    if (snap?.exists()) {
+      Object.entries(snap.val() || {}).forEach(([id, item]) => {
+        const clean = sanitizeOfficialCard(item, {
+          recordId: id,
+          category: 'district',
+          constituency: `${loc.districtName || dKey} District`,
+        });
+        if (clean) districtOfficials.push(clean);
+      });
+      if (districtOfficials.length > 0) break;
+    }
+  }
+  districtOfficials.sort((a, b) => a.orderRank - b.orderRank);
+
+  /* 3. MANDAL LEVEL ADMINISTRATION (With Photos) */
+  const mandalOfficials = [];
+  if (distCandidates.length > 0 && mndCandidates.length > 0) {
+    outerMandal: for (const dKey of distCandidates) {
+      for (const mKey of mndCandidates) {
+        const snap = await db.ref(`vms/administration/mandal/${dKey}/${mKey}`).get().catch(() => null);
+        if (snap?.exists()) {
+          Object.entries(snap.val() || {}).forEach(([id, item]) => {
+            const clean = sanitizeOfficialCard(item, {
+              recordId: id,
+              category: 'mandal',
+              constituency: `${loc.mandalName || mKey} Mandal`,
+            });
+            if (clean) mandalOfficials.push(clean);
+          });
+          if (mandalOfficials.length > 0) break outerMandal;
+        }
+      }
+    }
+  }
+  mandalOfficials.sort((a, b) => a.orderRank - b.orderRank);
+
+  /* 4. PANCHAYAT ADMINISTRATION (Governing Body, Ward Members, Panchayat Staff, Sachivalayam Staff — With Photos) */
+  const governingBody = [];
+  const wardMembers = [];
+  const panchayatStaff = [];
+  const sachivalayamStaff = [];
+
+  let localAdminNode = null;
+  let panchayatStaffNode = null;
+  let sachivalayamStaffNode = null;
+
+  if (distCandidates.length > 0 && mndCandidates.length > 0 && vilCandidates.length > 0) {
+    outerLocal: for (const dKey of distCandidates) {
+      for (const mKey of mndCandidates) {
+        for (const vKey of vilCandidates) {
+          const [locSnap, pStaffSnap, sStaffSnap] = await Promise.all([
+            !localAdminNode ? db.ref(`local-admin-data/${dKey}/${mKey}/${vKey}`).get().catch(() => null) : null,
+            !panchayatStaffNode ? db.ref(`panchayat-staff/${dKey}/${mKey}/${vKey}`).get().catch(() => null) : null,
+            !sachivalayamStaffNode ? db.ref(`sachivalayam-staff/${dKey}/${mKey}/${vKey}`).get().catch(() => null) : null,
+          ]);
+          if (locSnap?.exists()) localAdminNode = locSnap.val();
+          if (pStaffSnap?.exists()) panchayatStaffNode = pStaffSnap.val();
+          if (sStaffSnap?.exists()) sachivalayamStaffNode = sStaffSnap.val();
+          if (localAdminNode && panchayatStaffNode && sachivalayamStaffNode) break outerLocal;
+        }
+      }
+    }
+
+    // Governing body from local-admin-data
+    if (localAdminNode) {
+      if (localAdminNode.sarpanch?.details) {
+        const card = sanitizeOfficialCard(localAdminNode.sarpanch.details, {
+          recordId: 'sarpanch',
+          roleKey: 'sarpanch',
+          designationTitle: 'Sarpanch',
+          constituency: `${loc.panchayatName} Gram Panchayat`,
+          orderRank: 1,
+        });
+        if (card) governingBody.push(card);
+      }
+      if (localAdminNode.upa_sarpanch?.details) {
+        const card = sanitizeOfficialCard(localAdminNode.upa_sarpanch.details, {
+          recordId: 'upa_sarpanch',
+          roleKey: 'upa_sarpanch',
+          designationTitle: 'Upa-Sarpanch',
+          constituency: `${loc.panchayatName} Gram Panchayat`,
+          orderRank: 2,
+        });
+        if (card) governingBody.push(card);
+      }
+      if (localAdminNode.secretary?.details) {
+        const card = sanitizeOfficialCard(localAdminNode.secretary.details, {
+          recordId: 'secretary',
+          roleKey: 'secretary',
+          designationTitle: 'Panchayat Secretary',
+          constituency: `${loc.panchayatName} Gram Panchayat`,
+          orderRank: 3,
+        });
+        if (card) governingBody.push(card);
+      }
+      if (localAdminNode.wards && typeof localAdminNode.wards === 'object') {
+        Object.entries(localAdminNode.wards)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .forEach(([wKey, wVal], idx) => {
+            const d = wVal?.['direct-details'] || wVal?.details || wVal;
+            const card = sanitizeOfficialCard(d, {
+              recordId: `wards/${wKey}`,
+              roleKey: 'ward_member',
+              designationTitle: 'Ward Member',
+              constituency: `Ward ${d?.assignedWard || wKey.replace(/_ward$/i, '')}`,
+              orderRank: idx + 1,
+            });
+            if (card) wardMembers.push(card);
+          });
+      }
+    }
+
+    // Custom village officials under `vms/administration/village`
+    for (const vKey of vilCandidates) {
+      const snap = await db.ref(`vms/administration/village/${vKey}`).get().catch(() => null);
+      if (snap?.exists()) {
+        Object.entries(snap.val() || {}).forEach(([id, item]) => {
+          const card = sanitizeOfficialCard(item, {
+            recordId: id,
+            category: 'village',
+            constituency: `${loc.panchayatName || vKey} Gram Panchayat`,
+            orderRank: 10,
+          });
+          if (card) governingBody.push(card);
+        });
+        break;
+      }
+    }
+
+    // Panchayat Staff (strip sensitive Aadhaar/UID fields)
+    if (panchayatStaffNode && typeof panchayatStaffNode === 'object') {
+      Object.entries(panchayatStaffNode).forEach(([_groupKey, groupVal]) => {
+        if (!groupVal || typeof groupVal !== 'object') return;
+        Object.entries(groupVal).forEach(([empId, empVal]) => {
+          if (empVal?.status && String(empVal.status).toLowerCase() !== 'active') return;
+          const card = sanitizeOfficialCard(empVal, {
+            recordId: empId,
+            category: 'panchayat_staff',
+            designationTitle: empVal?.designation || 'Panchayat Staff',
+          });
+          if (card) panchayatStaff.push(card);
+        });
+      });
+      panchayatStaff.sort((a, b) => a.orderRank - b.orderRank);
+    }
+
+    // Sachivalayam / Village Secretariat Staff (strip encrypted Aadhaar mapping fields)
+    if (sachivalayamStaffNode && typeof sachivalayamStaffNode === 'object') {
+      Object.entries(sachivalayamStaffNode).forEach(([empId, empVal]) => {
+        if (!empVal || typeof empVal !== 'object') return;
+        if (empVal?.status && String(empVal.status).toLowerCase() !== 'active') return;
+        const card = sanitizeOfficialCard(empVal, {
+          recordId: empId,
+          category: 'sachivalayam_staff',
+          designationTitle: empVal?.role || empVal?.designation || 'Secretariat Functionary',
+        });
+        if (card) sachivalayamStaff.push(card);
+      });
+      sachivalayamStaff.sort((a, b) => a.orderRank - b.orderRank);
+    }
+  }
+
+  /* 5. LIST OF CHIEF MINISTERS (Chronological, NO Photos) */
+  let chiefMinistersList = [];
+  if (cmHistSnap?.exists() && cmHistSnap.val()) {
+    chiefMinistersList = Object.entries(cmHistSnap.val())
+      .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
+      .filter(Boolean)
+      .sort((a, b) => a.serialNo - b.serialNo);
+  } else {
+    chiefMinistersList = VERIFIED_CHIEF_MINISTERS_AP.map((row, i) => sanitizeHistoryEntry(row, i));
+  }
+  // Keep incumbent row aligned with live CM name if modified in higher admin
+  const liveCm = chiefRolesVal.chief_minister?.details || chiefRolesVal.chief_minister;
+  if (liveCm?.fullName && chiefMinistersList.length > 0) {
+    const hasLive = chiefMinistersList.some(
+      (r) => r.isCurrent && normalizeToken(r.fullName).includes(normalizeToken(liveCm.fullName).replace(/^sri|^dr/, ''))
+    );
+    if (!hasLive) {
+      chiefMinistersList = chiefMinistersList.map((r) => ({ ...r, isCurrent: false }));
+      chiefMinistersList.push(
+        sanitizeHistoryEntry(
+          {
+            recordId: 'cm_incumbent_live',
+            serialNo: chiefMinistersList.length + 1,
+            era: 'Andhra Pradesh (Current Administration)',
+            fullName: liveCm.fullName,
+            party: liveCm.party || 'Government of Andhra Pradesh',
+            termStarted: liveCm.termStarted || '',
+            termEnded: liveCm.termEnded || 'Present / Incumbent',
+            isCurrent: true,
+          },
+          chiefMinistersList.length
+        )
+      );
+    }
+  }
+
+  /* 6. LIST OF PANCHAYAT RAJ MINISTERS (Chronological, NO Photos) */
+  let panchayatRajMinistersList = [];
+  if (prMinHistSnap?.exists() && prMinHistSnap.val()) {
+    panchayatRajMinistersList = Object.entries(prMinHistSnap.val())
+      .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
+      .filter(Boolean)
+      .sort((a, b) => a.serialNo - b.serialNo);
+  } else {
+    panchayatRajMinistersList = VERIFIED_PR_MINISTERS_AP.map((row, i) => sanitizeHistoryEntry(row, i));
+  }
+  const livePrMin = chiefRolesVal.minister_pr_rd?.details || chiefRolesVal.minister_pr_rd;
+  if (livePrMin?.fullName && panchayatRajMinistersList.length > 0) {
+    const hasLivePr = panchayatRajMinistersList.some(
+      (r) => r.isCurrent && normalizeToken(r.fullName).includes(normalizeToken(livePrMin.fullName).replace(/^sri|^dr|^smt/, ''))
+    );
+    if (!hasLivePr) {
+      panchayatRajMinistersList = panchayatRajMinistersList.map((r) => ({ ...r, isCurrent: false }));
+      panchayatRajMinistersList.push(
+        sanitizeHistoryEntry(
+          {
+            recordId: 'prm_incumbent_live',
+            serialNo: panchayatRajMinistersList.length + 1,
+            era: 'Andhra Pradesh (Current Administration)',
+            fullName: livePrMin.fullName,
+            designationTitle: livePrMin.designationTitle || 'Minister for Panchayat Raj & Rural Development',
+            termStarted: livePrMin.termStarted || '',
+            termEnded: livePrMin.termEnded || 'Present / Incumbent',
+            isCurrent: true,
+          },
+          panchayatRajMinistersList.length
+        )
+      );
+    }
+  }
+
+  /* 7. LIST OF VILLAGE SARPANCHS (Specific to selected Village, NO Photos) */
+  let villageSarpanchsList = [];
+  if (vilCandidates.length > 0) {
+    for (const vKey of vilCandidates) {
+      const sarpHistSnap = await db
+        .ref(`vms/administration/sarpanchHistory/${vKey}`)
+        .get()
+        .catch(() => null);
+      if (sarpHistSnap?.exists()) {
+        villageSarpanchsList = Object.entries(sarpHistSnap.val() || {})
+          .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
+          .filter(Boolean)
+          .sort((a, b) => a.serialNo - b.serialNo);
+        break;
+      }
+    }
+
+    // Legacy local-admin-data sarpanchHistory fallback if present
+    if (villageSarpanchsList.length === 0 && localAdminNode?.sarpanchHistory) {
+      villageSarpanchsList = Object.entries(localAdminNode.sarpanchHistory || {})
+        .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
+        .filter(Boolean)
+        .sort((a, b) => a.serialNo - b.serialNo);
+    }
+
+    // Ensure current Sarpanch from `local-admin-data/.../sarpanch/details` is reflected cleanly (without photo)
+    const liveSarpanch = localAdminNode?.sarpanch?.details;
+    if (liveSarpanch?.fullName) {
+      const alreadyListed = villageSarpanchsList.some(
+        (row) =>
+          normalizeToken(row.fullName) === normalizeToken(liveSarpanch.fullName) ||
+          (row.isCurrent && row.recordId === 'sarpanch_incumbent_live')
+      );
+      if (!alreadyListed) {
+        villageSarpanchsList.push(
+          sanitizeHistoryEntry(
+            {
+              recordId: 'sarpanch_incumbent_live',
+              serialNo: villageSarpanchsList.length + 1,
+              era: 'Present Gram Panchayat Administration',
+              fullName: liveSarpanch.fullName,
+              designationTitle: liveSarpanch.designationTitle || 'Sarpanch',
+              termStarted: liveSarpanch.termStarted || '',
+              termEnded: liveSarpanch.termEnded || 'Active / Incumbent',
+              remarks: 'Current Sarpanch',
+              isCurrent: true,
+            },
+            villageSarpanchsList.length
+          )
+        );
+      }
+    }
+  }
+
+  return {
+    location: loc,
+    higherAdministration: {
+      officials: higherOfficials,
+      constituencies: {
+        assembly: assemblyMatches,
+        parliamentary: parliamentaryMatches,
+      },
+    },
+    districtAdministration: districtOfficials,
+    mandalAdministration: mandalOfficials,
+    panchayatAdministration: {
+      governingBody,
+      wardMembers,
+      panchayatStaff,
+      sachivalayamStaff,
+    },
+    chiefMinistersList,
+    panchayatRajMinistersList,
+    villageSarpanchsList,
+  };
+}
+
+/**
+ * Lists constituency metadata mapped in `geography-constituency-map`
+ */
+export async function listConstituenciesFromRtdb() {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const snap = await db.ref('geography-constituency-map').get();
+  if (!snap.exists()) return { assembly: [], parliamentary: [] };
+  const val = snap.val();
+
+  const mapList = (raw, type) =>
+    Object.entries(raw || {}).map(([id, item]) => ({
+      constituencyId: id,
+      type,
+      name: item?.names?.en || id,
+      nameTe: item?.names?.te || '',
+      associatedDistricts: item?.associatedDistricts || [],
+      associatedMandals: item?.associatedMandals || [],
+      associatedVillages: item?.associatedVillages || [],
+    }));
+
+  return {
+    assembly: mapList(val['assembly-constituencies'], 'assembly'),
+    parliamentary: mapList(val['parliamentary-constituencies'], 'parliamentary'),
+  };
+}
+
+/**
+ * Lists administration & historical list records for a given scope level (filtered by caller RBAC).
+ */
+export async function listAdministrationRecords(
+  { level = 'state', districtId, mandalId, villageId, constituencyId },
+  employee
+) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const rbacScope =
+    level === 'history_cm' || level === 'history_pr_ministers'
+      ? 'state'
+      : level === 'history_sarpanchs'
+      ? 'village'
+      : level;
+
+  const check = authorizeEmployeeTarget(employee, {
+    scopeLevel: rbacScope,
+    districtId,
+    mandalId,
+    villageId,
+  });
+  if (!check.allowed) {
+    const err = new Error(check.reason);
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (level === 'history_cm') {
+    const snap = await db.ref('admin-data/history/chief-ministers').get();
+    if (snap.exists() && snap.val()) {
+      return Object.entries(snap.val())
+        .map(([k, v], i) => ({ ...sanitizeHistoryEntry({ recordId: k, ...v }, i), level: 'history_cm' }))
+        .sort((a, b) => a.serialNo - b.serialNo);
+    }
+    return VERIFIED_CHIEF_MINISTERS_AP.map((v, i) => ({
+      ...sanitizeHistoryEntry(v, i),
+      level: 'history_cm',
+      isBaselineDefault: true,
+    }));
+  }
+
+  if (level === 'history_pr_ministers') {
+    const snap = await db.ref('admin-data/history/panchayat-raj-ministers').get();
+    if (snap.exists() && snap.val()) {
+      return Object.entries(snap.val())
+        .map(([k, v], i) => ({
+          ...sanitizeHistoryEntry({ recordId: k, ...v }, i),
+          level: 'history_pr_ministers',
+        }))
+        .sort((a, b) => a.serialNo - b.serialNo);
+    }
+    return VERIFIED_PR_MINISTERS_AP.map((v, i) => ({
+      ...sanitizeHistoryEntry(v, i),
+      level: 'history_pr_ministers',
+      isBaselineDefault: true,
+    }));
+  }
+
+  if (level === 'history_sarpanchs') {
+    if (!villageId) return [];
+    const snap = await db.ref(`vms/administration/sarpanchHistory/${villageId}`).get();
+    if (!snap.exists() || !snap.val()) return [];
+    return Object.entries(snap.val())
+      .map(([k, v], i) => ({
+        ...sanitizeHistoryEntry({ recordId: k, ...v }, i),
+        level: 'history_sarpanchs',
+      }))
+      .sort((a, b) => a.serialNo - b.serialNo);
+  }
+
+  if (level === 'state') {
+    const snap = await db.ref('admin-data/cheif-roles').get();
+    const val = snap.exists() ? snap.val() : {};
+    return Object.entries(val).map(([key, item]) => ({
+      recordId: key,
+      level: 'state',
+      ...(item?.details || item),
+    }));
+  }
+
+  if (level === 'constituency') {
+    const snap = await db.ref('higher-admin-data').get();
+    const val = snap.exists() ? snap.val() : {};
+    const items = [];
+    for (const [chamber, group] of Object.entries(val)) {
+      if (!['mla', 'mp'].includes(chamber) || !group) continue;
+      for (const [cId, entry] of Object.entries(group)) {
+        if (constituencyId && cId !== constituencyId) continue;
+        const details = entry?.details || entry;
+        items.push({
+          recordId: `${chamber}:${cId}`,
+          chamber,
+          constituencyId: cId,
+          level: 'constituency',
+          ...details,
+        });
+      }
+    }
+    return items;
+  }
+
+  if (level === 'district') {
+    if (!districtId) return [];
+    const snap = await db.ref(`vms/administration/district/${districtId}`).get();
+    if (!snap.exists()) return [];
+    return Object.entries(snap.val()).map(([id, item]) => ({
+      recordId: id,
+      level: 'district',
+      ...item,
+    }));
+  }
+
+  if (level === 'mandal') {
+    if (!districtId || !mandalId) return [];
+    const snap = await db.ref(`vms/administration/mandal/${districtId}/${mandalId}`).get();
+    if (!snap.exists()) return [];
+    return Object.entries(snap.val()).map(([id, item]) => ({
+      recordId: id,
+      level: 'mandal',
+      ...item,
+    }));
+  }
+
+  if (!districtId || !mandalId || !villageId) return [];
+  const items = [];
+  const dashDist = await resolveLocalAdminDistrictKey(db, districtId);
+  const [legacySnap, normSnap] = await Promise.all([
+    db.ref(`local-admin-data/${dashDist}/${mandalId}/${villageId}`).get(),
+    db.ref(`vms/administration/village/${villageId}`).get(),
+  ]);
+
+  if (legacySnap.exists()) {
+    const raw = legacySnap.val();
+    if (raw.sarpanch?.details) {
+      items.push({ recordId: 'sarpanch', source: 'local-admin-data', level: 'village', ...raw.sarpanch.details });
+    }
+    if (raw.upa_sarpanch?.details) {
+      items.push({ recordId: 'upa_sarpanch', source: 'local-admin-data', level: 'village', ...raw.upa_sarpanch.details });
+    }
+    if (raw.secretary?.details) {
+      items.push({ recordId: 'secretary', source: 'local-admin-data', level: 'village', ...raw.secretary.details });
+    }
+    if (raw.wards) {
+      Object.entries(raw.wards).forEach(([wKey, wVal]) => {
+        const d = wVal?.['direct-details'] || wVal?.details || wVal;
+        if (d) {
+          items.push({ recordId: `wards/${wKey}`, source: 'local-admin-data', level: 'village', ...d });
+        }
+      });
+    }
+  }
+
+  if (normSnap.exists()) {
+    Object.entries(normSnap.val()).forEach(([id, item]) => {
+      items.push({ recordId: id, source: 'vms', level: 'village', ...item });
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Seeds default CM / PR Minister history into RTDB if empty when editing/adding so customization persists cleanly.
+ */
+async function ensureHistoryInitializedInRtdb(db, path, defaults) {
+  const snap = await db.ref(path).get();
+  if (snap.exists() && snap.val()) return;
+  const seedMap = {};
+  defaults.forEach((row) => {
+    seedMap[row.recordId] = { ...row };
+  });
+  await db.ref(path).set(seedMap);
+}
+
+/**
+ * Creates or updates Current Administration (with optional Drive photo) OR Historical Lists (no photos).
+ */
+export async function saveAdministrationRecord({ body, photoFile, employee }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const level = String(body.level || body.scopeLevel || '').toLowerCase();
+  const validLevels = [
+    'state',
+    'district',
+    'constituency',
+    'mandal',
+    'village',
+    'history_cm',
+    'history_pr_ministers',
+    'history_sarpanchs',
+  ];
+  if (!validLevels.includes(level)) {
+    const err = new Error(`Invalid administration level "${level}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const isHistory = level.startsWith('history_');
+  const rbacScope =
+    level === 'history_cm' || level === 'history_pr_ministers'
+      ? 'state'
+      : level === 'history_sarpanchs'
+      ? 'village'
+      : level;
+
+  const {
+    recordId,
+    chamber = 'mla',
+    districtId,
+    mandalId,
+    villageId,
+    constituencyId,
+    fullName,
+    designationTitle,
+    prefix = '',
+    gender = '',
+    additionalPortfolios = 'None Assigned',
+    termStarted = '',
+    termEnded = 'Active / Incumbent',
+    mobileNumber = '',
+    emailId = '',
+    assignedWard = '',
+    existingFolderId = '',
+    serialNo = '',
+    era = '',
+    party = '',
+    duration = '',
+    remarks = '',
+    isCurrent = '',
+  } = body;
+
+  const cleanName = String(fullName || '').trim();
+  const cleanTitle = String(
+    designationTitle ||
+      (level === 'history_cm'
+        ? 'Chief Minister of Andhra Pradesh'
+        : level === 'history_pr_ministers'
+        ? 'Minister for Panchayat Raj & Rural Development'
+        : level === 'history_sarpanchs'
+        ? 'Village Sarpanch'
+        : '')
+  ).trim();
+
+  if (!cleanName || !cleanTitle) {
+    const err = new Error('Full Name and Designation Title are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const authCheck = authorizeEmployeeTarget(employee, {
+    scopeLevel: rbacScope,
+    districtId,
+    mandalId,
+    villageId,
+    category: isHistory ? 'Other' : 'Images',
+  });
+  if (!authCheck.allowed) {
+    const err = new Error(authCheck.reason);
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const now = new Date().toISOString();
+
+  /* Handle Historical Lists (No Photos, direct RTDB history tables) */
+  if (isHistory) {
+    let basePath = '';
+    if (level === 'history_cm') {
+      basePath = 'admin-data/history/chief-ministers';
+      await ensureHistoryInitializedInRtdb(db, basePath, VERIFIED_CHIEF_MINISTERS_AP);
+    } else if (level === 'history_pr_ministers') {
+      basePath = 'admin-data/history/panchayat-raj-ministers';
+      await ensureHistoryInitializedInRtdb(db, basePath, VERIFIED_PR_MINISTERS_AP);
+    } else {
+      const loc = await resolveFirebaseLocationHierarchy({
+        scopeLevel: 'village',
+        districtId,
+        mandalId,
+        villageId,
+      });
+      basePath = `vms/administration/sarpanchHistory/${loc.villageId}`;
+    }
+
+    const resolvedId =
+      String(recordId || '').trim() || `hist_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+    const existingSnap = await db.ref(`${basePath}/${resolvedId}`).get();
+    const prev = existingSnap.exists() ? existingSnap.val() : {};
+
+    const entry = {
+      ...prev,
+      recordId: resolvedId,
+      serialNo: serialNo !== '' ? Number(serialNo) : prev.serialNo || Date.now(),
+      era: era || prev.era || '',
+      fullName: cleanName,
+      designationTitle: cleanTitle,
+      party: party || prev.party || '',
+      termStarted: termStarted || prev.termStarted || '',
+      termEnded: termEnded || prev.termEnded || '',
+      duration: duration || prev.duration || '',
+      remarks: remarks || prev.remarks || '',
+      isCurrent:
+        String(isCurrent).toLowerCase() === 'true' ||
+        isCurrent === true ||
+        /present|incumbent|active/i.test(String(termEnded || '')),
+      updatedByName: employee.displayName || employee.email,
+      updatedByEmployeeId: employee.employeeId || null,
+      updatedAt: now,
+    };
+
+    await db.ref(`${basePath}/${resolvedId}`).set(entry);
+    return { ...sanitizeHistoryEntry(entry), level };
+  }
+
+  /* Current Administration Levels (Supports Drive photo without driveFiles / fileAuditLogs RTDB writes) */
+  const auditEntry = {
+    actionTimestamp: now,
+    operatorEmail: employee.email,
+    operatorName: employee.displayName || employee.email,
+    operatorEmployeeId: employee.employeeId || null,
+  };
+
+  let targetPath = '';
+  let resolvedId = String(recordId || '').trim();
+  let existingData = {};
+
+  if (level === 'state') {
+    if (!['chief_minister', 'deputy_chief_minister', 'minister_pr_rd'].includes(resolvedId)) {
+      resolvedId = resolvedId || `state_official_${Date.now()}`;
+    }
+    targetPath = `admin-data/cheif-roles/${resolvedId}`;
+    const prev = await db.ref(targetPath).get();
+    if (prev.exists()) existingData = prev.val() || {};
+  } else if (level === 'constituency') {
+    const cleanChamber = chamber === 'mp' || String(resolvedId).startsWith('mp:') ? 'mp' : 'mla';
+    const cId = constituencyId || String(resolvedId).replace(/^(mla|mp):/, '');
+    if (!cId) throw new Error('Constituency ID is required.');
+    targetPath = `higher-admin-data/${cleanChamber}/${cId}/details`;
+    resolvedId = `${cleanChamber}:${cId}`;
+    const prev = await db.ref(targetPath).get();
+    if (prev.exists()) existingData = prev.val() || {};
+  } else if (level === 'district') {
+    const loc = await resolveFirebaseLocationHierarchy({ scopeLevel: 'district', districtId });
+    resolvedId = resolvedId || `dist_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+    targetPath = `vms/administration/district/${loc.districtId}/${resolvedId}`;
+    const prev = await db.ref(targetPath).get();
+    if (prev.exists()) existingData = prev.val() || {};
+  } else if (level === 'mandal') {
+    const loc = await resolveFirebaseLocationHierarchy({
+      scopeLevel: 'mandal',
+      districtId,
+      mandalId,
+    });
+    resolvedId = resolvedId || `mnd_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+    targetPath = `vms/administration/mandal/${loc.districtId}/${loc.mandalId}/${resolvedId}`;
+    const prev = await db.ref(targetPath).get();
+    if (prev.exists()) existingData = prev.val() || {};
+  } else {
+    const loc = await resolveFirebaseLocationHierarchy({
+      scopeLevel: 'village',
+      districtId,
+      mandalId,
+      villageId,
+    });
+    const dashDist = await resolveLocalAdminDistrictKey(db, loc.districtId, loc.districtName);
+    if (['sarpanch', 'upa_sarpanch', 'secretary'].includes(resolvedId)) {
+      targetPath = `local-admin-data/${dashDist}/${loc.mandalId}/${loc.villageId}/${resolvedId}/details`;
+    } else if (resolvedId.startsWith('wards/')) {
+      const wardKey = resolvedId.replace(/^wards\//, '');
+      targetPath = `local-admin-data/${dashDist}/${loc.mandalId}/${loc.villageId}/wards/${wardKey}/direct-details`;
+    } else {
+      resolvedId = resolvedId || `vil_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+      targetPath = `vms/administration/village/${loc.villageId}/${resolvedId}`;
+    }
+    const prev = await db.ref(targetPath).get();
+    if (prev.exists()) existingData = prev.val() || {};
+  }
+
+  let uploadedMedia = null;
+  if (photoFile) {
+    uploadedMedia = await uploadOfficialPhotoToDrive({
+      file: photoFile,
+      scopeLevel: level,
+      districtId,
+      mandalId,
+      villageId,
+      constituencyId: constituencyId || existingData.constituencyFolderId,
+      existingFolderId,
+      driveBackupFolder: existingData.driveBackupFolder,
+      title: `${cleanName} - ${cleanTitle}`,
+    });
+  }
+
+  const nextRecord = {
+    ...existingData,
+    recordId: resolvedId,
+    level,
+    prefix: prefix || existingData.prefix || '',
+    fullName: cleanName,
+    designationTitle: cleanTitle,
+    gender: gender || existingData.gender || '',
+    additionalPortfolios: additionalPortfolios || existingData.additionalPortfolios || 'None Assigned',
+    termStarted: termStarted || existingData.termStarted || '',
+    termEnded: termEnded || existingData.termEnded || 'Active / Incumbent',
+    mobileNumber: mobileNumber || existingData.mobileNumber || '',
+    emailId: emailId || existingData.emailId || '',
+    assignedWard: assignedWard || existingData.assignedWard || '',
+    photoUrl: uploadedMedia?.photoUrl || existingData.photoUrl || null,
+    driveFileId: uploadedMedia?.driveFileId || existingData.driveFileId || null,
+    folderPath: uploadedMedia?.folderPath || existingData.folderPath || null,
+    securityAuditLog: auditEntry,
+    updatedByName: employee.displayName || employee.email,
+    updatedByEmployeeId: employee.employeeId || null,
+    updatedAt: now,
+  };
+
+  await db.ref(targetPath).set(nextRecord);
+  return nextRecord;
+}
+
+export async function deleteAdministrationRecord({
+  level,
+  recordId,
+  districtId,
+  mandalId,
+  villageId,
+  employee,
+}) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const rbacScope =
+    level === 'history_cm' || level === 'history_pr_ministers'
+      ? 'state'
+      : level === 'history_sarpanchs'
+      ? 'village'
+      : level;
+
+  const check = authorizeEmployeeTarget(employee, {
+    scopeLevel: rbacScope,
+    districtId,
+    mandalId,
+    villageId,
+  });
+  if (!check.allowed || !check.roleDef.canDeleteAny) {
+    const err = new Error(check.reason || 'Delete not authorized.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (level === 'state' && ['chief_minister', 'deputy_chief_minister', 'minister_pr_rd'].includes(recordId)) {
+    const err = new Error('Core constitutional positions (CM / Deputy CM) can be edited but not deleted.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  let targetPath = '';
+  if (level === 'history_cm') {
+    await ensureHistoryInitializedInRtdb(
+      db,
+      'admin-data/history/chief-ministers',
+      VERIFIED_CHIEF_MINISTERS_AP
+    );
+    targetPath = `admin-data/history/chief-ministers/${recordId}`;
+  } else if (level === 'history_pr_ministers') {
+    await ensureHistoryInitializedInRtdb(
+      db,
+      'admin-data/history/panchayat-raj-ministers',
+      VERIFIED_PR_MINISTERS_AP
+    );
+    targetPath = `admin-data/history/panchayat-raj-ministers/${recordId}`;
+  } else if (level === 'history_sarpanchs') {
+    targetPath = `vms/administration/sarpanchHistory/${villageId}/${recordId}`;
+  } else if (level === 'district') {
+    targetPath = `vms/administration/district/${districtId}/${recordId}`;
+  } else if (level === 'mandal') {
+    targetPath = `vms/administration/mandal/${districtId}/${mandalId}/${recordId}`;
+  } else if (level === 'village') {
+    const dashDist = await resolveLocalAdminDistrictKey(db, districtId);
+    if (recordId.startsWith('wards/') || ['sarpanch', 'upa_sarpanch', 'secretary'].includes(recordId)) {
+      targetPath = `local-admin-data/${dashDist}/${mandalId}/${villageId}/${recordId}`;
+    } else {
+      targetPath = `vms/administration/village/${villageId}/${recordId}`;
+    }
+  } else if (level === 'constituency') {
+    const [chamber, cId] = String(recordId).split(':');
+    targetPath = `higher-admin-data/${chamber}/${cId}`;
+  } else if (level === 'state') {
+    targetPath = `admin-data/cheif-roles/${recordId}`;
+  }
+
+  const snap = await db.ref(targetPath).get();
+  if (!snap.exists()) {
+    const err = new Error('Administration record not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  await db.ref(targetPath).remove();
+  return { deleted: true, recordId };
+}

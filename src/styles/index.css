@@ -1,0 +1,489 @@
+@import "tailwindcss";
+
+@theme {
+  /* Brand Colors */
+  --color-primary: #166534;
+  --color-primary-hover: #15803d;
+  --color-secondary: #14532d;
+  --color-accent: #f59e0b;
+  --color-accent-hover: #d97706;
+
+  /* Neutrals & Surfaces */
+  --color-background: #f8fafc;
+  --color-surface: #ffffff;
+  --color-text-main: #1e293b;
+  --color-text-muted: #64748b;
+  --color-border-light: #e2e8f0;
+
+  /* Typography */
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Telugu', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+:root {
+  --vms-primary: #166534;
+  --vms-secondary: #14532d;
+  --vms-accent: #f59e0b;
+  --vms-bg: #f8fafc;
+  --vms-surface: #ffffff;
+  --vms-text-main: #1e293b;
+  --vms-text-secondary: #64748b;
+  --vms-border: #e2e8f0;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--vms-bg);
+    color: var(--vms-text-main);
+    overflow-x: hidden;
+  }
+
+  /* Ensure Telugu script renders cleanly alongside Latin */
+  :lang(te),
+  .font-telugu {
+    font-family: 'Noto Sans Telugu', 'Plus Jakarta Sans', sans-serif;
+  }
+
+  /* Expressive cultural Telugu display font for the main title */
+  .font-telugu-display {
+    font-family: 'Ramabhadra', 'Noto Sans Telugu', sans-serif;
+    letter-spacing: 0.01em;
+  }
+}
+
+/* Smooth focus visibility for accessibility */
+@layer base {
+  a:focus-visible,
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--vms-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* ============================================================================
+   VMS-AP / Mana Ooru Motion System (GPU-accelerated, reduced-motion safe)
+   ============================================================================ */
+@keyframes vmsFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmsScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmsFloatSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0);
+  }
+}
+
+@keyframes vmsOrbDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(24px, -18px, 0) scale(1.06);
+  }
+}
+
+@keyframes vmsHaloPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes vmsShimmerSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vmsSpinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vmsSway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes vmsCloudDrift {
+  0%,
+  100% {
+    transform: translate3d(-12px, 0, 0);
+  }
+  50% {
+    transform: translate3d(18px, 0, 0);
+  }
+}
+
+@keyframes vmsBirdsFlight {
+  0% {
+    transform: translate3d(-12vw, 10px, 0) scale(0.92);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.85;
+  }
+  50% {
+    transform: translate3d(48vw, -16px, 0) scale(1);
+    opacity: 0.9;
+  }
+  92% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translate3d(112vw, -28px, 0) scale(0.9);
+    opacity: 0;
+  }
+}
+
+@keyframes vmsBirdFlap {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.55);
+  }
+}
+
+@keyframes vmsWaveMotion {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-18px, 2px, 0);
+  }
+}
+
+@keyframes vmsBoatBob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(4px, -3px, 0) rotate(1.8deg);
+  }
+}
+
+@keyframes vmsBeamSweep {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: rotate(-8deg);
+  }
+  50% {
+    opacity: 0.6;
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes vmsTrainGlide {
+  0% {
+    transform: translateX(-140px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(260px);
+    opacity: 0;
+  }
+}
+
+@keyframes vmsParticleFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(12px, -26px, 0) scale(1.25);
+    opacity: 0.65;
+  }
+}
+
+.vms-animate-fade-up {
+  animation: vmsFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vms-animate-scale-in {
+  animation: vmsScaleIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vms-animate-float-slow {
+  animation: vmsFloatSlow 6s ease-in-out infinite;
+}
+
+.vms-animate-orb {
+  animation: vmsOrbDrift 14s ease-in-out infinite;
+}
+
+.vms-animate-halo {
+  animation: vmsHaloPulse 3.6s ease-in-out infinite;
+}
+
+.vms-animate-spin-slow {
+  animation: vmsSpinSlow 60s linear infinite;
+}
+
+.vms-animate-sway {
+  transform-origin: bottom center;
+  animation: vmsSway 7s ease-in-out infinite;
+}
+
+.vms-animate-cloud {
+  animation: vmsCloudDrift 28s ease-in-out infinite;
+}
+
+.vms-animate-birds {
+  animation: vmsBirdsFlight 26s linear infinite;
+}
+
+.vms-animate-birds-slow {
+  animation: vmsBirdsFlight 34s linear infinite;
+  animation-delay: -14s;
+}
+
+.vms-animate-wing {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vmsBirdFlap 0.9s ease-in-out infinite;
+}
+
+.vms-animate-wave {
+  animation: vmsWaveMotion 6s ease-in-out infinite;
+}
+
+.vms-animate-boat {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vmsBoatBob 4.5s ease-in-out infinite;
+}
+
+.vms-animate-beam {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: vmsBeamSweep 5s ease-in-out infinite;
+}
+
+.vms-animate-train {
+  animation: vmsTrainGlide 16s linear infinite;
+}
+
+.vms-animate-particle {
+  animation: vmsParticleFloat 9s ease-in-out infinite;
+}
+
+@keyframes vmsAuroraShift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(24px, -18px, 0) scale(1.08);
+    opacity: 0.95;
+  }
+}
+
+@keyframes vmsOrbitSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vmsNodePulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.85);
+    opacity: 0.15;
+  }
+}
+
+@keyframes vmsMapFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes vmsMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes vmsKenBurns {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.vms-animate-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: vmsMarquee 32s linear infinite;
+  will-change: transform;
+}
+
+.vms-animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+.vms-animate-kenburns {
+  animation: vmsKenBurns 14s ease-in-out infinite;
+  will-change: transform;
+}
+
+.vms-animate-aurora {
+  animation: vmsAuroraShift 14s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.vms-animate-orbit {
+  animation: vmsOrbitSpin 38s linear infinite;
+  will-change: transform;
+}
+
+.vms-animate-orbit-reverse {
+  animation: vmsOrbitSpin 52s linear infinite reverse;
+  will-change: transform;
+}
+
+.vms-animate-node-pulse {
+  animation: vmsNodePulse 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.vms-animate-map-float {
+  animation: vmsMapFloat 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.vms-login-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.vms-delay-75 {
+  animation-delay: 75ms;
+}
+.vms-delay-150 {
+  animation-delay: 150ms;
+}
+.vms-delay-225 {
+  animation-delay: 225ms;
+}
+.vms-delay-300 {
+  animation-delay: 300ms;
+}
+
+/* Subtle architectural grid background for gateway & hero sections */
+.vms-bg-grid {
+  background-image:
+    linear-gradient(to right, rgba(22, 101, 52, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(22, 101, 52, 0.045) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .vms-animate-fade-up,
+  .vms-animate-scale-in,
+  .vms-animate-float-slow,
+  .vms-animate-orb,
+  .vms-animate-halo,
+  .vms-animate-spin-slow,
+  .vms-animate-sway,
+  .vms-animate-cloud,
+  .vms-animate-birds,
+  .vms-animate-birds-slow,
+  .vms-animate-wing,
+  .vms-animate-wave,
+  .vms-animate-boat,
+  .vms-animate-beam,
+  .vms-animate-train,
+  .vms-animate-particle,
+  .vms-animate-aurora,
+  .vms-animate-orbit,
+  .vms-animate-orbit-reverse,
+  .vms-animate-node-pulse,
+  .vms-animate-map-float,
+  .vms-animate-marquee,
+  .vms-animate-kenburns {
+    animation: none !important;
+    transition: none !important;
+  }
+}

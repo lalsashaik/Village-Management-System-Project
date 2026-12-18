@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#166534"/>
+  <rect x="3" y="3" width="58" height="58" rx="13" stroke="#22C55E" stroke-opacity="0.25" stroke-width="1.5"/>
+  <!-- Location Pin Outline -->
+  <path d="M32 10C21.507 10 13 18.283 13 28.5C13 40.25 27.6 52.15 30.82 54.63C31.52 55.17 32.48 55.17 33.18 54.63C36.4 52.15 51 40.25 51 28.5C51 18.283 42.493 10 32 10Z" fill="#14532D" stroke="#F59E0B" stroke-width="2.5"/>
+  <!-- Village House Roof & Body -->
+  <path d="M21 29L32 20L43 29" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24 27.5V37.5C24 38.328 24.672 39 25.5 39H38.5C39.328 39 40 38.328 40 37.5V27.5" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Doorway -->
+  <path d="M29.5 39V32.5C29.5 31.672 30.172 31 31 31H33C33.828 31 34.5 31.672 34.5 32.5V39" fill="#F59E0B"/>
+  <!-- Connectivity dot -->
+  <circle cx="32" cy="15.5" r="2.2" fill="#F59E0B"/>
+</svg>

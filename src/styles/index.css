@@ -254,6 +254,21 @@
   }
 }
 
+@keyframes vmsBottomToTopCycle {
+  0% {
+    transform: translate3d(0, var(--vms-box-h, 290px), 0);
+  }
+  100% {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+.vms-vertical-cycle-track {
+  animation: vmsBottomToTopCycle var(--vms-scroll-duration, 15s) linear infinite;
+  animation-delay: -2.2s;
+  will-change: transform;
+}
+
 .vms-animate-fade-up {
   animation: vmsFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -456,10 +471,91 @@
   background-size: 36px 36px;
 }
 
+@keyframes vmsPageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vmsToastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, -6px, 0) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(-4px, 0, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vmsToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes vmsCheckPop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes vmsLoaderSweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(340%);
+  }
+}
+
+.vms-page-enter {
+  animation: vmsPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vms-toast-enter {
+  animation: vmsToastSlideIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vms-toast-progress {
+  animation: vmsToastProgress linear forwards;
+}
+
+.vms-check-pop {
+  animation: vmsCheckPop 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vms-loader-bar {
+  animation: vmsLoaderSweep 1.15s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
+  .vms-page-enter,
+  .vms-toast-enter,
+  .vms-toast-progress,
+  .vms-check-pop,
+  .vms-loader-bar,
   .vms-animate-fade-up,
   .vms-animate-scale-in,
   .vms-animate-float-slow,

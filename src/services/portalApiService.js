@@ -11,7 +11,9 @@ async function requestPortalApi(path, options = {}) {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body && !(options.body instanceof FormData)
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...(options.headers || {}),
     },
   });
@@ -54,6 +56,70 @@ export async function saveCentralModuleRecord(moduleKey, payload) {
 export async function deleteCentralModuleRecord(moduleKey, recordId) {
   return requestPortalApi(
     `/portal/records/${encodeURIComponent(moduleKey)}/${encodeURIComponent(recordId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function saveEducationRecordFormData(formData) {
+  const data = await requestPortalApi('/portal/education', {
+    method: 'POST',
+    body: formData,
+  });
+  return data.record;
+}
+
+export async function fetchPublicEducationDirectory({
+  districtId = '',
+  mandalId = '',
+  panchayatId = '',
+} = {}) {
+  const params = new URLSearchParams();
+  if (districtId) params.set('districtId', districtId);
+  if (mandalId) params.set('mandalId', mandalId);
+  if (panchayatId) params.set('panchayatId', panchayatId);
+  const res = await fetch(`${API_BASE}/api/public/education?${params.toString()}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to load education directory (HTTP ${res.status}).`);
+  }
+  return data;
+}
+
+export async function fetchPublicFacilitiesDirectory({
+  districtId = '',
+  mandalId = '',
+  panchayatId = '',
+} = {}) {
+  const params = new URLSearchParams();
+  if (districtId) params.set('districtId', districtId);
+  if (mandalId) params.set('mandalId', mandalId);
+  if (panchayatId) params.set('panchayatId', panchayatId);
+  const res = await fetch(`${API_BASE}/api/public/facilities?${params.toString()}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Unable to load facilities directory (HTTP ${res.status}).`);
+  }
+  return data;
+}
+
+export async function fetchEmployeeFacilities({ categoryKey = 'education', search = '' } = {}) {
+  const params = new URLSearchParams({ category: categoryKey });
+  if (search) params.set('search', search);
+  const data = await requestPortalApi(`/portal/facilities?${params.toString()}`);
+  return data.records || [];
+}
+
+export async function saveEmployeeFacilityFormData(formData) {
+  const data = await requestPortalApi('/portal/facilities', {
+    method: 'POST',
+    body: formData,
+  });
+  return data.record;
+}
+
+export async function deleteEmployeeFacilityApi(categoryKey, recordId) {
+  return requestPortalApi(
+    `/portal/facilities/${encodeURIComponent(categoryKey)}/${encodeURIComponent(recordId)}`,
     { method: 'DELETE' }
   );
 }
@@ -238,4 +304,28 @@ export async function deleteWebContactApi(itemId, scopeParams = {}) {
     `/web-management/contacts/${encodeURIComponent(itemId)}?${params.toString()}`,
     { method: 'DELETE' }
   );
+}
+
+export async function fetchPublicAboutPanchayat({ districtId, mandalId, panchayatId }) {
+  const params = new URLSearchParams();
+  if (districtId) params.set('districtId', districtId);
+  if (mandalId) params.set('mandalId', mandalId);
+  if (panchayatId) params.set('panchayatId', panchayatId);
+  const res = await fetch(`${API_BASE}/api/public/about-panchayat?${params.toString()}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Failed to load About Panchayat details.');
+  return data;
+}
+
+export async function fetchEmployeeAboutPanchayat(scopeParams = {}) {
+  const params = new URLSearchParams();
+  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+  return requestPortalApi(`/web-management/about-panchayat?${params.toString()}`);
+}
+
+export async function saveEmployeeAboutPanchayat(payload) {
+  return requestPortalApi('/web-management/about-panchayat', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }

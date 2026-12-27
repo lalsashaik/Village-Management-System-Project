@@ -8,18 +8,16 @@ export const ANNOUNCEMENT_SAMPLES = [
     badge: 'Notice',
     type: 'info',
     text: 'Welcome to Mana Ooru – Andhra Pradesh Citizen Information Portal. Explore village services, government departments, and citizen updates.',
-    linkLabel: 'View Notifications',
-    to: '/public/notifications',
+    linkLabel: 'View Announcements',
+    to: '/public/announcements',
   },
 ];
 
 export const PUBLIC_NAV_LINKS = [
   { id: 'home', label: 'Home', to: '/public' },
-  { id: 'explore', label: 'Explore', to: '/public/explore' },
   { id: 'about', label: 'About Us', to: '/public/about' },
   { id: 'departments', label: 'Departments', to: '/public/departments' },
-  { id: 'notifications', label: 'Notifications', to: '/public/notifications' },
-  { id: 'contact', label: 'Contact Us', to: '/public/contact' },
+  { id: 'announcements', label: 'Announcements', to: '/public/announcements' },
 ];
 
 export const PORTAL_FEATURES = [
@@ -91,19 +89,16 @@ export const PORTAL_FEATURES = [
 
 export const FOOTER_QUICK_LINKS = [
   { label: 'Home', to: '/public' },
-  { label: 'Explore Your Village', to: '/public/explore' },
   { label: 'About Us', to: '/public/about' },
-  { label: 'Portal Features', to: '/public#features' },
-  { label: 'Employee Portal', to: '/employee' },
+  { label: 'About Web Team', to: '/public/web-team' },
+  { label: 'Employee Portal', to: '/portal' },
 ];
 
 export const FOOTER_PUBLIC_INFO_LINKS = [
   { label: 'Citizen Services', to: '/public/services' },
   { label: 'Government Schemes', to: '/public/schemes' },
-  { label: 'Public Grievances', to: '/public/grievances' },
+  { label: 'Downloads', to: '/public/downloads' },
+  { label: 'Public Grievances', to: '/public/services?tab=complaint' },
   { label: 'Announcements', to: '/public/announcements' },
-  { label: 'News & Events', to: '/public/news-events' },
   { label: 'Government Departments', to: '/public/departments' },
-  { label: 'Notifications & Tenders', to: '/public/notifications' },
-  { label: 'Contact Us', to: '/public/contact' },
 ];

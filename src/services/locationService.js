@@ -371,6 +371,50 @@ export async function getLocationLandingDetails(districtId, mandalId, panchayatI
   const state = await getStateInfo();
 
   if (check.sourceMode === 'legacy-geography-metadata') {
+    let assemblyConstituencies = [];
+    let parliamentaryConstituencies = [];
+    try {
+      const geoMapSnap = await get(ref(database, 'geography-constituency-map')).catch(() => null);
+      if (geoMapSnap?.exists()) {
+        const geoMap = geoMapSnap.val() || {};
+        const normTok = (v) => String(v || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        const distToks = new Set([normTok(districtId), normTok(check.district?.districtName)].filter(Boolean));
+        const mndToks = new Set([normTok(mandalId), normTok(check.mandal?.mandalName)].filter(Boolean));
+        const vilToks = new Set([normTok(panchayatId), normTok(check.panchayat?.panchayatName)].filter(Boolean));
+
+        const matchesGeoNode = (node) => {
+          if (!node || typeof node !== 'object') return false;
+          const vills = Array.isArray(node.associatedVillages) ? node.associatedVillages : [];
+          if (vills.some((v) => vilToks.has(normTok(v?.villageName)) && (!mndToks.size || mndToks.has(normTok(v?.parentMandal))))) {
+            return true;
+          }
+          const mnds = Array.isArray(node.associatedMandals) ? node.associatedMandals : [];
+          if (mnds.some((m) => mndToks.has(normTok(m?.mandalName)) && (!distToks.size || distToks.has(normTok(m?.parentDistrict))))) {
+            return true;
+          }
+          return false;
+        };
+
+        assemblyConstituencies = Object.entries(geoMap['assembly-constituencies'] || {})
+          .filter(([, n]) => matchesGeoNode(n))
+          .map(([id, n]) => ({
+            constituencyId: id,
+            constituencyName: n?.names?.en || id,
+            constituencyNameTe: n?.names?.te || '',
+          }));
+
+        parliamentaryConstituencies = Object.entries(geoMap['parliamentary-constituencies'] || {})
+          .filter(([, n]) => matchesGeoNode(n))
+          .map(([id, n]) => ({
+            constituencyId: id,
+            constituencyName: n?.names?.en || id,
+            constituencyNameTe: n?.names?.te || '',
+          }));
+      }
+    } catch {
+      // Ignore optional constituency read failure
+    }
+
     return {
       isValid: true,
       state,
@@ -379,8 +423,8 @@ export async function getLocationLandingDetails(districtId, mandalId, panchayatI
       panchayat: check.panchayat,
       revenueDivision: null,
       mappedVillages: [],
-      assemblyConstituencies: [],
-      parliamentaryConstituencies: [],
+      assemblyConstituencies,
+      parliamentaryConstituencies,
       sourceMode: 'legacy-geography-metadata',
     };
   }

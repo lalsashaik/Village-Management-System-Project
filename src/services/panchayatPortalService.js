@@ -263,6 +263,16 @@ export async function getPanchayatProfile(panchayatId, locationContext = {}) {
       (!isPlaceholderValue(legacyContact?.operationHours)
         ? legacyContact.operationHours
         : null),
+    helpdeskPhone:
+      vmsProfile?.helpdeskPhone ||
+      (!isPlaceholderValue(legacyContact?.helpdeskPhone)
+        ? legacyContact.helpdeskPhone
+        : null),
+    supportEmail:
+      vmsProfile?.supportEmail ||
+      (!isPlaceholderValue(legacyContact?.supportEmail)
+        ? legacyContact.supportEmail
+        : null),
     tickerMessage:
       vmsProfile?.tickerMessage || legacyTicker?.messageStatement || null,
     mapEmbedUrl: vmsProfile?.mapEmbedUrl || safeMapEmbedUrl || null,
@@ -570,20 +580,40 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
     mappedVillages: locationContext.mappedVillages,
   };
 
-  const [profile, gallery, notifications, contacts, facilities, webCascade] = await Promise.all([
-    getPanchayatProfile(panchayatId, contextArgs),
-    getPanchayatGallery(panchayatId, contextArgs),
-    getPublishedNotifications(panchayatId, contextArgs),
-    getPublicContacts(panchayatId, contextArgs),
-    getPanchayatFacilities(panchayatId),
-    fetchWebManagementCascade({
-      districtId: contextArgs.districtId,
-      mandalId: contextArgs.mandalId,
-      panchayatId,
-    }),
-  ]);
+  const fetchPublicNewsEventsSafe = async () => {
+    try {
+      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+      const qs = new URLSearchParams();
+      if (contextArgs.districtId) qs.set('districtId', contextArgs.districtId);
+      if (contextArgs.mandalId) qs.set('mandalId', contextArgs.mandalId);
+      if (panchayatId) qs.set('panchayatId', panchayatId);
+      const res = await fetch(`${apiBase}/api/public/news-events?${qs.toString()}`);
+      if (!res.ok) return [];
+      const json = await res.json();
+      return Array.isArray(json.items) ? json.items : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const [profile, gallery, notifications, newsEvents, contacts, facilities, webCascade] =
+    await Promise.all([
+      getPanchayatProfile(panchayatId, contextArgs),
+      getPanchayatGallery(panchayatId, contextArgs),
+      getPublishedNotifications(panchayatId, contextArgs),
+      fetchPublicNewsEventsSafe(),
+      getPublicContacts(panchayatId, contextArgs),
+      getPanchayatFacilities(panchayatId),
+      fetchWebManagementCascade({
+        districtId: contextArgs.districtId,
+        mandalId: contextArgs.mandalId,
+        panchayatId,
+      }),
+    ]);
 
   const ov = webCascade?.overview || {};
+  const aboutOffice = webCascade?.aboutPanchayatProfile?.officeDetails || {};
+  const aboutBasic = webCascade?.aboutPanchayatProfile?.basicInfo || {};
   const mergedProfile = {
     ...profile,
     welcomeTitle: ov.welcomeTitle || profile.welcomeTitle,
@@ -595,6 +625,10 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
     postalCode: ov.postalCode || profile.postalCode,
     address: ov.officeAddress || profile.address,
     operationHours: ov.operationHours || profile.operationHours,
+    helpdeskPhone:
+      ov.helpdeskPhone || aboutOffice.phoneNumber || profile.helpdeskPhone || null,
+    supportEmail:
+      ov.supportEmail || aboutOffice.emailId || profile.supportEmail || null,
     mapEmbedUrl: ov.mapEmbedUrl || profile.mapEmbedUrl,
     tickerMessages: Array.isArray(webCascade?.tickerMessages) ? webCascade.tickerMessages : [],
   };
@@ -641,6 +675,8 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
     gallery: mergedCarousel,
     villageGallery,
     notifications,
+    newsEvents,
+    aboutHighlights: aboutBasic.highlights || webCascade?.pages?.about?.highlights || '',
     contacts,
     facilities,
     webPages: webCascade?.pages || {},

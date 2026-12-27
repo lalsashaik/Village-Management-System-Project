@@ -21,13 +21,12 @@ export const appConfig = {
   routes: {
     root: '/',
     publicBase: '/public',
-    publicHome: '/public/home',
-    publicExplore: '/public/explore',
     publicAbout: '/public/about',
+    publicDownloads: '/public/downloads',
+    publicAnnouncements: '/public/announcements',
     publicDepartments: '/public/departments',
-    publicNotifications: '/public/notifications',
-    publicContact: '/public/contact',
-    employeeReservedBase: '/employee',
+    publicWebTeam: '/public/web-team',
+    employeeReservedBase: '/portal',
   },
   languages: [
     { code: 'en', label: 'English', nativeLabel: 'English' },

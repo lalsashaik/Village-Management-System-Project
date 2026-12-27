@@ -75,12 +75,12 @@ export const ROLE_DASHBOARD_META = {
   },
   verifier: {
     title: 'Verification Officer Dashboard',
-    subtitle: 'Review submitted records, inspect supporting Drive documents, verify, or return.',
+    subtitle: 'Review submitted records, inspect supporting documents, verify, or return.',
     highlights: ['Pending Submissions', 'Document Review', 'Verification History'],
   },
   computer_operator: {
     title: 'Computer Operator Workspace',
-    subtitle: 'Data entry across citizen services, notices, village profiles, and Drive uploads.',
+    subtitle: 'Data entry across citizen services, notices, village profiles, and file uploads.',
     highlights: ['Authorized Data Entry', 'Document Uploads', 'Submission Status'],
   },
   digital_assistant: {

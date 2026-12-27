@@ -29,7 +29,7 @@ export function useOptionalPanchayatContext() {
     profile: null,
     contacts: [],
     portalBaseUrl: hasRouteContext
-      ? `/public/portal/${encodeURIComponent(districtId)}/${encodeURIComponent(
+      ? `/public/${encodeURIComponent(districtId)}/${encodeURIComponent(
           mandalId
         )}/${encodeURIComponent(panchayatId)}`
       : null,
@@ -83,7 +83,7 @@ export function useOptionalPanchayatContext() {
           panchayat: ctx.panchayat,
           profile,
           contacts,
-          portalBaseUrl: `/public/portal/${encodeURIComponent(
+          portalBaseUrl: `/public/${encodeURIComponent(
             districtId
           )}/${encodeURIComponent(mandalId)}/${encodeURIComponent(panchayatId)}`,
         });

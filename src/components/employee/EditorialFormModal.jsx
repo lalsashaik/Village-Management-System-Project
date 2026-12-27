@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Calendar,
+  ExternalLink,
   FileText,
   Image as ImageIcon,
+  Link2,
   MapPin,
   RefreshCw,
   Trash2,
@@ -34,6 +37,21 @@ import { Button } from '../common/Button';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 
+const VILLAGE_ISSUING_DESIGNATIONS = [
+  'Sarpanch',
+  'Upa-Sarpanch',
+  'Panchayat Secretary',
+  'Verifier / Gumastha',
+  'Digital Assistant',
+  'Computer Operator',
+  'Welfare Assistant',
+  'Agriculture Assistant',
+  'Animal Husbandry Assistant',
+  'Village Surveyor',
+  'Ward Member',
+  'Gram Sachivalayam / Panchayat Office',
+];
+
 function toDateInputValue(val) {
   if (!val) return '';
   const d = new Date(val);
@@ -61,6 +79,9 @@ export function EditorialFormModal({
   const isEvent = moduleType === 'events';
   const isEdit = Boolean(initialRecord);
   const roleDef = employee?.roleDef;
+  const isSuperAdmin = employee?.role === 'super_admin';
+  const isVerifier = employee?.role === 'verifier';
+  const isVillageScoped = roleDef?.scopeLevel === 'village';
 
   const categories = isAnnouncement
     ? ANNOUNCEMENT_CATEGORIES.filter((c) => c !== 'All')
@@ -98,6 +119,9 @@ export function EditorialFormModal({
   );
 
   const [title, setTitle] = useState(initialRecord?.title || '');
+  const [addDescription, setAddDescription] = useState(() =>
+    Boolean(String(initialRecord?.description || '').trim())
+  );
   const [description, setDescription] = useState(initialRecord?.description || '');
   const [category, setCategory] = useState(initialRecord?.category || categories[0] || 'General');
   const [department, setDepartment] = useState(
@@ -115,13 +139,19 @@ export function EditorialFormModal({
   const [publishedAt, setPublishedAt] = useState(toDateInputValue(initialRecord?.publishedAt));
   const [expiryAt, setExpiryAt] = useState(toDateInputValue(initialRecord?.expiryAt));
   const [isImportant, setIsImportant] = useState(Boolean(initialRecord?.isImportant));
-  const [publishDirectly, setPublishDirectly] = useState(
-    initialRecord ? initialRecord.publicationStatus !== 'draft' : true
-  );
+  const publishDirectly = true;
 
   const [existingAttachments, setExistingAttachments] = useState(() =>
     normalizeAttachmentsList(initialRecord?.attachments)
   );
+  const [attachmentMode, setAttachmentMode] = useState(() => {
+    if (!initialRecord) return 'none';
+    if (initialRecord.attachmentType === 'link' || initialRecord.externalUrl) return 'link';
+    if ((initialRecord.attachments?.documents || []).length > 0) return 'pdf';
+    return 'none';
+  });
+  const [externalUrl, setExternalUrl] = useState(initialRecord?.externalUrl || '');
+  const [externalLinkLabel, setExternalLinkLabel] = useState(initialRecord?.externalLinkLabel || '');
   const [queuedImages, setQueuedImages] = useState([]);
   const [queuedDocuments, setQueuedDocuments] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -130,6 +160,7 @@ export function EditorialFormModal({
 
   const imageInputRef = useRef(null);
   const docInputRef = useRef(null);
+  const expiryInputRef = useRef(null);
 
   const lockDistrict = Boolean(roleDef && roleDef.scopeLevel !== 'state' && employee?.districtId);
   const lockMandal = Boolean(
@@ -159,15 +190,17 @@ export function EditorialFormModal({
         }
       })
       .catch(() => null);
-    fetchKnownDriveFolders()
-      .then((folders) => {
-        if (active) setKnownFolders(folders || []);
-      })
-      .catch(() => null);
+    if (isSuperAdmin) {
+      fetchKnownDriveFolders()
+        .then((folders) => {
+          if (active) setKnownFolders(folders || []);
+        })
+        .catch(() => null);
+    }
     return () => {
       active = false;
     };
-  }, []);
+  }, [isSuperAdmin]);
 
   // Load Mandals for District
   useEffect(() => {
@@ -246,6 +279,15 @@ export function EditorialFormModal({
 
     const valid = [];
     for (const file of selected) {
+      if (isAnnouncement) {
+        const isPdf =
+          String(file.type || '').toLowerCase() === 'application/pdf' ||
+          String(file.name || '').toLowerCase().endsWith('.pdf');
+        if (!isPdf) {
+          setErrorMsg(`${file.name}: Only PDF (.pdf) files are allowed on notifications.`);
+          continue;
+        }
+      }
       const err = validateClientSelectedFile(file, 'Documents');
       if (err) {
         setErrorMsg(`${file.name}: ${err}`);
@@ -327,8 +369,16 @@ export function EditorialFormModal({
     e.preventDefault();
     setErrorMsg('');
 
-    if (!title.trim() || !description.trim()) {
-      setErrorMsg('Title and description are required.');
+    if (!title.trim()) {
+      setErrorMsg('Title is required.');
+      return;
+    }
+    if (!isAnnouncement && !description.trim()) {
+      setErrorMsg('Description is required.');
+      return;
+    }
+    if (isAnnouncement && addDescription && !description.trim()) {
+      setErrorMsg('Please enter the description text or select "No" to skip adding a description.');
       return;
     }
 
@@ -349,7 +399,21 @@ export function EditorialFormModal({
       return;
     }
 
-    if ((queuedImages.length > 0 || queuedDocuments.length > 0) && !driveConnected) {
+    if (isAnnouncement) {
+      if (attachmentMode === 'pdf' && queuedDocuments.length > 0 && !driveConnected) {
+        setErrorMsg(
+          'Google Drive OAuth is not connected. Connect Drive first or submit without PDF attachments.'
+        );
+        return;
+      }
+      if (attachmentMode === 'link') {
+        const cleanUrl = externalUrl.trim();
+        if (!cleanUrl || !/^https?:\/\/.+/i.test(cleanUrl)) {
+          setErrorMsg('Please enter a valid http:// or https:// link URL.');
+          return;
+        }
+      }
+    } else if ((queuedImages.length > 0 || queuedDocuments.length > 0) && !driveConnected) {
       setErrorMsg(
         'Google Drive OAuth is not connected. Connect Drive first or submit without new file uploads.'
       );
@@ -366,7 +430,10 @@ export function EditorialFormModal({
       formData.append('recordType', moduleType === 'events' ? 'event' : 'news');
     }
     formData.append('title', title.trim());
-    formData.append('description', description.trim());
+    formData.append(
+      'description',
+      isAnnouncement && !addDescription ? '' : description.trim()
+    );
     formData.append('category', category);
     formData.append('department', department);
     formData.append('scopeLevel', scopeLevel);
@@ -393,20 +460,33 @@ export function EditorialFormModal({
     }
 
     if (isAnnouncement) {
-      formData.append('issuingAuthority', issuingAuthority.trim());
+      if (isVerifier && issuingAuthority.trim()) {
+        formData.append('issuingAuthority', issuingAuthority.trim());
+      }
       formData.append('isImportant', String(isImportant));
+      formData.append('attachmentType', attachmentMode);
+      if (attachmentMode === 'link' && externalUrl.trim()) {
+        formData.append('externalUrl', externalUrl.trim());
+        if (externalLinkLabel.trim()) {
+          formData.append('externalLinkLabel', externalLinkLabel.trim());
+        }
+      }
     } else {
       formData.append('organizingAuthority', organizingAuthority.trim());
       if (eventDate) formData.append('eventDate', eventDate);
       if (eventLocation.trim()) formData.append('eventLocation', eventLocation.trim());
+      if (publishedAt) formData.append('publishedAt', publishedAt);
     }
 
-    if (publishedAt) formData.append('publishedAt', publishedAt);
     if (expiryAt) formData.append('expiryAt', expiryAt);
     formData.append('publishDirectly', String(publishDirectly));
 
-    queuedImages.forEach((entry) => formData.append('images', entry.file));
-    queuedDocuments.forEach((entry) => formData.append('documents', entry.file));
+    if (!isAnnouncement) {
+      queuedImages.forEach((entry) => formData.append('images', entry.file));
+      queuedDocuments.forEach((entry) => formData.append('documents', entry.file));
+    } else if (attachmentMode === 'pdf') {
+      queuedDocuments.forEach((entry) => formData.append('documents', entry.file));
+    }
 
     setSubmitting(true);
     try {
@@ -421,26 +501,32 @@ export function EditorialFormModal({
     }
   };
 
-  const moduleLabel = isAnnouncement ? 'Announcement' : isEvent ? 'Event' : 'News Article';
+  const moduleLabel = isAnnouncement ? 'Notification' : isEvent ? 'Event' : 'News Article';
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4 sm:p-6 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
-      aria-label={`${isEdit ? 'Edit' : 'Create'} ${moduleLabel}`}
+      aria-label={`${isEdit ? 'Edit' : 'Broadcast'} ${moduleLabel}`}
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[#E2E8F0] bg-white shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-[#E2E8F0] bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
           <div>
             <h2 className="text-base font-bold text-[#1E293B]">
-              {isEdit ? `Edit ${moduleLabel}` : `Create ${moduleLabel}`}
+              {isEdit
+                ? `Edit ${moduleLabel}`
+                : isAnnouncement
+                  ? 'Broadcast Public Notification'
+                  : `Create ${moduleLabel}`}
             </h2>
             <p className="mt-0.5 text-xs text-[#64748B]">
-              {isEdit
-                ? 'Updates go live immediately when direct publish is checked; images reuse existing Drive folders.'
-                : 'Posts directly to Public Portal with your Name & 9-digit Employee ID; uploads reuse existing Drive paths.'}
+              {isAnnouncement
+                ? 'Published directly to Public Portal with Name & 9-digit Employee ID. Attachments allow PDF only or Link only.'
+                : isEdit
+                  ? 'Updates go live immediately when direct publish is checked; images reuse existing Drive folders.'
+                  : 'Posts directly to Public Portal with your Name & 9-digit Employee ID; uploads reuse existing Drive paths.'}
             </p>
           </div>
           <button
@@ -462,7 +548,8 @@ export function EditorialFormModal({
             </div>
           )}
 
-          {/* Location & Scope */}
+          {/* Location & Scope (Hidden for Village-scoped users — already locked to assigned Panchayat) */}
+          {!isVillageScoped && (
           <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#166534]">
@@ -516,23 +603,25 @@ export function EditorialFormModal({
               </div>
             )}
 
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                Target Existing Drive Folder (Optional — Prevents Duplicate Folders)
-              </label>
-              <select
-                value={existingFolderId}
-                onChange={(e) => setExistingFolderId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#1E293B]"
-              >
-                <option value="">Auto-Reuse Level Folder Path (No Duplicates)</option>
-                {knownFolders.map((f) => (
-                  <option key={f.driveFolderId} value={f.driveFolderId}>
-                    {f.fullPath}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {isSuperAdmin && (
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  Target Existing Drive Folder (Optional)
+                </label>
+                <select
+                  value={existingFolderId}
+                  onChange={(e) => setExistingFolderId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#1E293B]"
+                >
+                  <option value="">Auto-Reuse Level Folder Path (No Duplicates)</option>
+                  {knownFolders.map((f) => (
+                    <option key={f.driveFolderId} value={f.driveFolderId}>
+                      {f.fullPath}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {!['state', 'constituency'].includes(scopeLevel) && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -606,6 +695,52 @@ export function EditorialFormModal({
               </div>
             )}
           </div>
+          )}
+
+          {/* Ask First whether to add a Description (for Notifications) */}
+          {isAnnouncement && (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold text-[#1E293B]">
+                    Add Description for this Notification?
+                  </p>
+                  <p className="text-[11px] text-[#64748B]">
+                    {addDescription
+                      ? 'Description added — clicking this notification on Homepage opens the Announcements page.'
+                      : 'No description — clicking it on Homepage will not open the Announcements detail page.'}
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddDescription(false);
+                      setDescription('');
+                    }}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      !addDescription
+                        ? 'bg-[#166534] text-white'
+                        : 'text-[#475569] hover:text-[#166534]'
+                    }`}
+                  >
+                    No
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddDescription(true)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      addDescription
+                        ? 'bg-[#166534] text-white'
+                        : 'text-[#475569] hover:text-[#166534]'
+                    }`}
+                  >
+                    Yes
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Title & Category */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -639,22 +774,26 @@ export function EditorialFormModal({
             </div>
           </div>
 
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-semibold text-[#1E293B]">
-              Full Description &amp; Citizen Details *
-            </label>
-            <textarea
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              required
-              placeholder="Write accurate citizen-facing information, schedule details, and instructions..."
-              className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#1E293B] focus:border-[#166534] focus:outline-none"
-            />
-          </div>
+          {/* Description (Only shown when Yes is chosen for Notifications, or always for Events) */}
+          {(!isAnnouncement || addDescription) && (
+            <div>
+              <label className="block text-xs font-semibold text-[#1E293B]">
+                {isAnnouncement
+                  ? 'Notification Description *'
+                  : 'Full Description & Citizen Details *'}
+              </label>
+              <textarea
+                rows={4}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                required
+                placeholder="Write accurate citizen-facing information, schedule details, and instructions..."
+                className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-xs leading-relaxed text-[#1E293B] focus:border-[#166534] focus:outline-none"
+              />
+            </div>
+          )}
 
-          {/* Department, Authority, Dates */}
+          {/* Department, Authority (Verifier only for Notifications), Dates */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="block text-xs font-semibold text-[#1E293B]">
@@ -673,26 +812,40 @@ export function EditorialFormModal({
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#1E293B]">
-                {isAnnouncement ? 'Issuing Authority' : 'Organizing Authority'}
-              </label>
-              <input
-                type="text"
-                value={isAnnouncement ? issuingAuthority : organizingAuthority}
-                onChange={(e) =>
-                  isAnnouncement
-                    ? setIssuingAuthority(e.target.value)
-                    : setOrganizingAuthority(e.target.value)
-                }
-                placeholder={
-                  isAnnouncement
-                    ? 'e.g., Gram Panchayat Secretary'
-                    : 'e.g., Mandal Agriculture Office'
-                }
-                className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
-              />
-            </div>
+            {isAnnouncement ? (
+              isVerifier && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#1E293B]">
+                    Issuing Authority
+                  </label>
+                  <select
+                    value={issuingAuthority}
+                    onChange={(e) => setIssuingAuthority(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#1E293B]"
+                  >
+                    <option value="">-- Select --</option>
+                    {VILLAGE_ISSUING_DESIGNATIONS.map((roleOpt) => (
+                      <option key={roleOpt} value={roleOpt}>
+                        {roleOpt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-[#1E293B]">
+                  Organizing Authority
+                </label>
+                <input
+                  type="text"
+                  value={organizingAuthority}
+                  onChange={(e) => setOrganizingAuthority(e.target.value)}
+                  placeholder="e.g., Mandal Agriculture Office"
+                  className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
+                />
+              </div>
+            )}
 
             {!isAnnouncement && (
               <>
@@ -705,7 +858,14 @@ export function EditorialFormModal({
                     type="date"
                     value={eventDate}
                     onChange={(e) => setEventDate(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
+                    onClick={(e) => {
+                      try {
+                        e.currentTarget.showPicker?.();
+                      } catch {
+                        // Ignore unsupported showPicker
+                      }
+                    }}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B] cursor-pointer"
                   />
                 </div>
                 <div>
@@ -721,31 +881,56 @@ export function EditorialFormModal({
                     className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#1E293B]">
+                    Publication Date (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={publishedAt}
+                    onChange={(e) => setPublishedAt(e.target.value)}
+                    onClick={(e) => {
+                      try {
+                        e.currentTarget.showPicker?.();
+                      } catch {
+                        // Ignore unsupported showPicker
+                      }
+                    }}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B] cursor-pointer"
+                  />
+                </div>
               </>
             )}
 
             <div>
               <label className="block text-xs font-semibold text-[#1E293B]">
-                Publication Date (Optional)
-              </label>
-              <input
-                type="date"
-                value={publishedAt}
-                onChange={(e) => setPublishedAt(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-[#1E293B]">
                 Expiry Date (Optional — hides automatically after date)
               </label>
-              <input
-                type="date"
-                value={expiryAt}
-                onChange={(e) => setExpiryAt(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B]"
-              />
+              <div
+                className="relative mt-1 cursor-pointer"
+                onClick={() => {
+                  try {
+                    expiryInputRef.current?.showPicker?.();
+                  } catch {
+                    expiryInputRef.current?.focus();
+                  }
+                }}
+              >
+                <input
+                  ref={expiryInputRef}
+                  type="date"
+                  value={expiryAt}
+                  onChange={(e) => setExpiryAt(e.target.value)}
+                  onClick={(e) => {
+                    try {
+                      e.currentTarget.showPicker?.();
+                    } catch {
+                      // Ignore unsupported showPicker
+                    }
+                  }}
+                  className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs text-[#1E293B] cursor-pointer"
+                />
+              </div>
             </div>
           </div>
 
@@ -805,9 +990,11 @@ export function EditorialFormModal({
                           type="file"
                           className="hidden"
                           accept={
-                            att.kind === 'image'
-                              ? 'image/jpeg,image/png,image/webp'
-                              : '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt'
+                            isAnnouncement
+                              ? '.pdf,application/pdf'
+                              : att.kind === 'image'
+                                ? 'image/jpeg,image/png,image/webp'
+                                : '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt'
                           }
                           onChange={(e) => {
                             const f = e.target.files?.[0];
@@ -832,7 +1019,137 @@ export function EditorialFormModal({
             </div>
           )}
 
-          {/* Upload New Images & PDFs */}
+          {/* Attachments Section */}
+          {isAnnouncement ? (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#1E293B]">
+                    Notification Attachment (PDF Only or Link Only)
+                  </p>
+                  <p className="text-[11px] text-[#64748B]">
+                    Choose either a PDF document or an external link URL — images and other document formats are disabled.
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1">
+                  {[
+                    { key: 'none', label: 'No Attachment' },
+                    { key: 'pdf', label: 'PDF Only' },
+                    { key: 'link', label: 'Link Only' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => {
+                        setAttachmentMode(opt.key);
+                        setErrorMsg('');
+                        if (opt.key !== 'pdf') setQueuedDocuments([]);
+                        if (opt.key !== 'link') {
+                          setExternalUrl('');
+                          setExternalLinkLabel('');
+                        }
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                        attachmentMode === opt.key
+                          ? 'bg-[#166534] text-white'
+                          : 'text-[#475569] hover:text-[#166534]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {attachmentMode === 'pdf' && (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-[#1E293B]">
+                      <FileText className="h-4 w-4 text-[#166534]" />
+                      <span>Upload PDF Document (.pdf only)</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => docInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#14532D] cursor-pointer"
+                    >
+                      <UploadCloud className="h-3.5 w-3.5" />
+                      <span>Select PDF</span>
+                    </button>
+                  </div>
+                  <input
+                    ref={docInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,application/pdf"
+                    onChange={handleDocumentSelect}
+                    className="hidden"
+                  />
+                  {queuedDocuments.length > 0 ? (
+                    <ul className="mt-3 space-y-1.5">
+                      {queuedDocuments.map((item) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-[11px]"
+                        >
+                          <span className="truncate font-medium text-[#1E293B]">
+                            {item.file.name} ({formatFileSize(item.file.size)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setQueuedDocuments((prev) => prev.filter((d) => d.id !== item.id))
+                            }
+                            className="text-red-600 hover:text-red-800 cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-[11px] text-[#64748B]">
+                      Accepted format: PDF (`.pdf`) only.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {attachmentMode === 'link' && (
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <label className="flex items-center gap-1 text-xs font-semibold text-[#1E293B]">
+                      <Link2 className="h-3.5 w-3.5 text-[#0B4EA2]" />
+                      <span>Official Link URL *</span>
+                    </label>
+                    <input
+                      type="url"
+                      required
+                      value={externalUrl}
+                      onChange={(e) => setExternalUrl(e.target.value)}
+                      placeholder="https://ap.gov.in/..."
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#1E293B]">
+                      Link Button Label (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={externalLinkLabel}
+                      onChange={(e) => setExternalLinkLabel(e.target.value)}
+                      placeholder="Leave blank to turn the Notification Title into a direct link"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-xs text-[#1E293B]"
+                    />
+                    <p className="mt-1 text-[10px] text-[#64748B]">
+                      If left empty, clicking the Notification Title on the public portal opens this link directly.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* Images upload */}
             <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-4">
@@ -883,7 +1200,7 @@ export function EditorialFormModal({
                 </div>
               ) : (
                 <p className="mt-2 text-[11px] text-[#64748B]">
-                  Uploaded to {isAnnouncement ? 'Announcements' : isEvent ? 'Events' : 'News'}/Images/
+                  Uploaded to {isEvent ? 'Events' : 'News'}/Images/
                 </p>
               )}
             </div>
@@ -936,25 +1253,12 @@ export function EditorialFormModal({
                 </ul>
               ) : (
                 <p className="mt-2 text-[11px] text-[#64748B]">
-                  Uploaded to {isAnnouncement ? 'Announcements' : isEvent ? 'Events' : 'News'}/Documents/
+                  Uploaded to {isEvent ? 'Events' : 'News'}/Documents/
                 </p>
               )}
             </div>
           </div>
-
-          {/* Direct Publish Option */}
-          <label className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-semibold text-[#166534] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={publishDirectly}
-              onChange={(e) => setPublishDirectly(e.target.checked)}
-              className="h-4 w-4 rounded border-emerald-400 text-[#166534]"
-            />
-            <span>
-              Post Directly to Public Portal (live immediately under Name &amp; 9-digit ID:{' '}
-              {employee?.employeeId || 'Assigned'} — no extra approval step needed)
-            </span>
-          </label>
+          )}
 
           {/* Footer Buttons */}
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#E2E8F0] pt-4">
@@ -963,18 +1267,18 @@ export function EditorialFormModal({
             </Button>
             <Button type="submit" size="sm" disabled={submitting} leftIcon={submitting ? RefreshCw : UploadCloud}>
               {submitting
-                ? 'Saving to Firebase & Drive...'
-                : publishDirectly
-                ? isEdit
-                  ? `Update & Keep Live (${moduleLabel})`
-                  : `Publish ${moduleLabel} Directly`
+                ? 'Publishing...'
                 : isEdit
-                ? `Update ${moduleLabel} as Draft`
-                : `Save ${moduleLabel} as Draft`}
+                  ? `Save ${moduleLabel}`
+                  : isAnnouncement
+                    ? 'Broadcast Notification'
+                    : `Publish ${moduleLabel}`}
             </Button>
           </div>
         </form>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

@@ -6,10 +6,12 @@ import {
   Calendar,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   FileText,
   Globe,
   Image as ImageIcon,
   MapPin,
+  Megaphone,
   Plus,
   RefreshCw,
   Search,
@@ -27,6 +29,7 @@ import {
   transitionEditorialRecord,
 } from '../../services/editorialService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 import { EditorialFormModal } from './EditorialFormModal';
 
 const STATUS_TABS = [
@@ -43,20 +46,12 @@ const STATUS_TABS = [
 
 const MODULE_META = {
   announcements: {
-    title: 'Announcement Management',
-    singular: 'Announcement',
+    title: 'Public Notifications',
+    singular: 'Notification',
     driveFolder: 'Announcements',
     categories: ANNOUNCEMENT_CATEGORIES,
     subtitle:
-      'Create, edit, attach notices/PDFs, verify, and publish official public announcements.',
-  },
-  news: {
-    title: 'News Management',
-    singular: 'News Article',
-    driveFolder: 'News',
-    categories: NEWS_EVENT_CATEGORIES,
-    subtitle:
-      'Publish village development news, government programme updates, and community reports.',
+      'All publicly published notifications within your scope. Broadcast notices with PDF (only) or Link (only) attachments; Secretary & Super Admin can edit or delete.',
   },
   events: {
     title: 'Event Management',
@@ -83,15 +78,19 @@ export function EditorialManagementPanel({
   moduleType,
   employee,
   driveConnected,
-  initialStatusFilter = 'All',
+  initialStatusFilter,
   initialOpenCreate = false,
 }) {
+  const isNotification = moduleType === 'announcements';
+  const isSecretaryOrSuperAdmin = ['secretary', 'super_admin'].includes(employee?.role);
   const meta = MODULE_META[moduleType] || MODULE_META.announcements;
   const roleDef = employee?.roleDef;
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
+  const [statusFilter, setStatusFilter] = useState(
+    initialStatusFilter || (isNotification ? 'published' : 'All')
+  );
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -173,12 +172,7 @@ export function EditorialManagementPanel({
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-bold text-[#1E293B]">{meta.title}</h2>
-              <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#166534]">
-                Drive: VMS-AP/&hellip;/{meta.driveFolder}/&#123;Images,Documents&#125;
-              </span>
-            </div>
+            <h2 className="text-lg font-bold text-[#1E293B]">{meta.title}</h2>
             <p className="mt-1 text-xs text-[#64748B]">{meta.subtitle}</p>
           </div>
 
@@ -195,13 +189,13 @@ export function EditorialManagementPanel({
             {roleDef?.canUpload && (
               <Button
                 size="sm"
-                leftIcon={Plus}
+                leftIcon={isNotification ? Megaphone : Plus}
                 onClick={() => {
                   setEditingRecord(null);
                   setFormOpen(true);
                 }}
               >
-                New {meta.singular}
+                {isNotification ? 'Broadcast Notification' : `New ${meta.singular}`}
               </Button>
             )}
           </div>
@@ -209,7 +203,15 @@ export function EditorialManagementPanel({
 
         {/* Status Tabs */}
         <div className="mt-5 flex flex-wrap gap-1.5 border-t border-[#E2E8F0] pt-4">
-          {STATUS_TABS.map((tab) => (
+          {(isNotification
+            ? [
+                { key: 'published', label: 'Published Notifications' },
+                { key: 'expired', label: 'Expired' },
+                { key: 'archived', label: 'Archived' },
+                { key: 'All', label: 'All' },
+              ]
+            : STATUS_TABS
+          ).map((tab) => (
             <button
               key={tab.key}
               type="button"
@@ -274,8 +276,8 @@ export function EditorialManagementPanel({
 
       {/* Records List */}
       {loading ? (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center text-xs text-[#64748B]">
-          Loading {meta.title.toLowerCase()}...
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <Loading label={`Loading ${meta.title.toLowerCase()}...`} />
         </div>
       ) : records.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center">
@@ -303,9 +305,13 @@ export function EditorialManagementPanel({
             const docCount = Array.isArray(rec.attachments?.documents)
               ? rec.attachments.documents.length
               : 0;
-            const canDeleteRecord =
-              roleDef?.canDeleteAny ||
-              (roleDef?.canDeleteDraft && ['draft', 'rejected'].includes(stKey));
+            const canEditRecord = isNotification
+              ? isSecretaryOrSuperAdmin && stKey !== 'archived'
+              : Boolean(roleDef?.canUpload && stKey !== 'archived');
+            const canDeleteRecord = isNotification
+              ? isSecretaryOrSuperAdmin
+              : roleDef?.canDeleteAny ||
+                (roleDef?.canDeleteDraft && ['draft', 'rejected'].includes(stKey));
             const isBusy = busyId === rec.recordId;
             const locText =
               [rec.villageName || rec.panchayatId, rec.mandalName || rec.mandalId, rec.districtName || rec.districtId]
@@ -359,7 +365,7 @@ export function EditorialManagementPanel({
                     {locText}
                   </span>
                   {rec.department && <span>Dept: {rec.department}</span>}
-                  {(rec.issuingAuthority || rec.organizingAuthority) && (
+                  {!isNotification && (rec.issuingAuthority || rec.organizingAuthority) && (
                     <span>Authority: {rec.issuingAuthority || rec.organizingAuthority}</span>
                   )}
                   {rec.eventDate && (
@@ -370,12 +376,27 @@ export function EditorialManagementPanel({
                   )}
                   {rec.publishedAt && <span>Published: {formatDate(rec.publishedAt)}</span>}
                   {rec.expiryAt && <span>Expires: {formatDate(rec.expiryAt)}</span>}
-                  <span className="inline-flex items-center gap-1">
-                    <ImageIcon className="h-3.5 w-3.5" /> {imageCount} image(s)
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <FileText className="h-3.5 w-3.5" /> {docCount} doc(s)
-                  </span>
+                  {!isNotification && (
+                    <span className="inline-flex items-center gap-1">
+                      <ImageIcon className="h-3.5 w-3.5" /> {imageCount} image(s)
+                    </span>
+                  )}
+                  {docCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[#166534] font-semibold">
+                      <FileText className="h-3.5 w-3.5" /> {docCount} PDF attached
+                    </span>
+                  )}
+                  {rec.externalUrl && (
+                    <a
+                      href={rec.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#0B4EA2] font-semibold hover:underline"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>{rec.externalLinkLabel || 'Attached Link'}</span>
+                    </a>
+                  )}
                   {rec.uploadedByName && (
                     <span>
                       Posted by: <strong className="text-[#1E293B]">{rec.uploadedByName}</strong>
@@ -393,7 +414,7 @@ export function EditorialManagementPanel({
                 {/* Workflow & Edit Actions */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {roleDef?.canUpload && stKey !== 'archived' && (
+                    {canEditRecord && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -408,7 +429,7 @@ export function EditorialManagementPanel({
                       </button>
                     )}
 
-                    {roleDef?.canUpload && ['draft', 'rejected'].includes(stKey) && (
+                    {!isNotification && roleDef?.canUpload && ['draft', 'rejected'].includes(stKey) && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -473,7 +494,10 @@ export function EditorialManagementPanel({
                         </button>
                       )}
 
-                    {(roleDef?.canPublish || roleDef?.canDeleteAny) && stKey !== 'archived' && (
+                    {(!isNotification
+                      ? roleDef?.canPublish || roleDef?.canDeleteAny
+                      : isSecretaryOrSuperAdmin) &&
+                      stKey !== 'archived' && (
                       <button
                         type="button"
                         disabled={isBusy}

@@ -19,8 +19,10 @@ import {
   deleteCentralModuleRecord,
   fetchCentralModuleRecords,
   saveCentralModuleRecord,
+  saveEducationRecordFormData,
 } from '../../services/portalApiService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 
 const MODULE_TABS = [
   { key: 'panchayat_info', label: 'Panchayat Profiles', dept: 'Panchayat' },
@@ -76,6 +78,18 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
   const [officialUrl, setOfficialUrl] = useState('');
   const [officeAddress, setOfficeAddress] = useState('');
   const [officePhone, setOfficePhone] = useState('');
+  const [facilityType, setFacilityType] = useState('');
+  const [schoolCode, setSchoolCode] = useState('');
+  const [establishedYear, setEstablishedYear] = useState('');
+  const [managementType, setManagementType] = useState('');
+  const [medium, setMedium] = useState('');
+  const [classesOffered, setClassesOffered] = useState('');
+  const [studentStrength, setStudentStrength] = useState('');
+  const [headName, setHeadName] = useState('');
+  const [timings, setTimings] = useState('');
+  const [amenities, setAmenities] = useState('');
+  const [existingPhotos, setExistingPhotos] = useState([]);
+  const [newPhotoFiles, setNewPhotoFiles] = useState([]);
   const [publishDirectly, setPublishDirectly] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -151,6 +165,18 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
     setOfficialUrl(rec?.officialUrl || '');
     setOfficeAddress(rec?.officeAddress || '');
     setOfficePhone(rec?.officePhone || '');
+    setFacilityType(rec?.facilityType || '');
+    setSchoolCode(rec?.schoolCode || '');
+    setEstablishedYear(rec?.establishedYear || '');
+    setManagementType(rec?.managementType || '');
+    setMedium(rec?.medium || '');
+    setClassesOffered(rec?.classesOffered || '');
+    setStudentStrength(rec?.studentStrength || '');
+    setHeadName(rec?.headName || '');
+    setTimings(rec?.timings || '');
+    setAmenities(Array.isArray(rec?.amenities) ? rec.amenities.join(', ') : rec?.amenities || '');
+    setExistingPhotos(Array.isArray(rec?.photos) ? rec.photos : []);
+    setNewPhotoFiles([]);
     setPublishDirectly(rec ? rec.status !== 'draft' : true);
     setModalOpen(true);
   };
@@ -160,23 +186,51 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
     setSaving(true);
     setAlert(null);
     try {
-      await saveCentralModuleRecord(activeModule, {
-        recordId: editing?.recordId,
-        scopeLevel,
-        districtId,
-        mandalId,
-        villageId,
-        department: currentMeta.dept,
-        title,
-        description,
-        eligibility,
-        benefits,
-        requiredDocuments,
-        officialUrl,
-        officeAddress,
-        officePhone,
-        publishDirectly,
-      });
+      if (activeModule === 'education') {
+        const fd = new FormData();
+        if (editing?.recordId) fd.append('recordId', editing.recordId);
+        fd.append('scopeLevel', scopeLevel);
+        if (districtId) fd.append('districtId', districtId);
+        if (mandalId) fd.append('mandalId', mandalId);
+        if (villageId) fd.append('villageId', villageId);
+        fd.append('facilityType', facilityType || 'School');
+        fd.append('title', title);
+        fd.append('description', description);
+        if (schoolCode) fd.append('schoolCode', schoolCode);
+        if (establishedYear) fd.append('establishedYear', establishedYear);
+        if (managementType) fd.append('managementType', managementType);
+        if (medium) fd.append('medium', medium);
+        if (classesOffered) fd.append('classesOffered', classesOffered);
+        if (studentStrength) fd.append('studentStrength', studentStrength);
+        if (headName) fd.append('headName', headName);
+        if (timings) fd.append('timings', timings);
+        if (amenities) fd.append('amenities', amenities);
+        if (officeAddress) fd.append('officeAddress', officeAddress);
+        if (officePhone) fd.append('officePhone', officePhone);
+        if (officialUrl) fd.append('officialUrl', officialUrl);
+        fd.append('existingPhotosJson', JSON.stringify(existingPhotos));
+        fd.append('publishDirectly', String(publishDirectly));
+        newPhotoFiles.forEach((f) => fd.append('photos', f));
+        await saveEducationRecordFormData(fd);
+      } else {
+        await saveCentralModuleRecord(activeModule, {
+          recordId: editing?.recordId,
+          scopeLevel,
+          districtId,
+          mandalId,
+          villageId,
+          department: currentMeta.dept,
+          title,
+          description,
+          eligibility,
+          benefits,
+          requiredDocuments,
+          officialUrl,
+          officeAddress,
+          officePhone,
+          publishDirectly,
+        });
+      }
       setModalOpen(false);
       setAlert({
         type: 'success',
@@ -278,8 +332,8 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
       )}
 
       {loading ? (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center text-xs text-[#64748B]">
-          Loading {currentMeta.label.toLowerCase()}...
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <Loading label={`Loading ${currentMeta.label.toLowerCase()}...`} />
         </div>
       ) : records.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center text-xs text-[#64748B]">
@@ -369,7 +423,7 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
                 </select>
               )}
 
-              {scopeLevel !== 'state' && (
+              {scopeLevel !== 'state' && roleDef?.scopeLevel !== 'village' && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <select
                     value={districtId}
@@ -480,6 +534,166 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
                     placeholder="Official URL (https://...)"
                     className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
                   />
+                </div>
+              )}
+
+              {activeModule === 'education' && (
+                <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Facility Category *</label>
+                      <select
+                        required
+                        value={facilityType}
+                        onChange={(e) => setFacilityType(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      >
+                        <option value="">-- Select --</option>
+                        <option value="School">School (Primary / High / Model School)</option>
+                        <option value="Library">Library / Reading Room</option>
+                        <option value="Anganwadi">Anganwadi Center</option>
+                        <option value="College">Junior / Degree College</option>
+                        <option value="Other Education Facility">Other Education Facility</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">School / UDISE Code</label>
+                      <input
+                        type="text"
+                        value={schoolCode}
+                        onChange={(e) => setSchoolCode(e.target.value)}
+                        placeholder="e.g., 2814..."
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Management Type</label>
+                      <input
+                        type="text"
+                        value={managementType}
+                        onChange={(e) => setManagementType(e.target.value)}
+                        placeholder="e.g., Government / ZPHS / MPPS"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Medium / Language</label>
+                      <input
+                        type="text"
+                        value={medium}
+                        onChange={(e) => setMedium(e.target.value)}
+                        placeholder="e.g., English & Telugu"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Classes / Facilities</label>
+                      <input
+                        type="text"
+                        value={classesOffered}
+                        onChange={(e) => setClassesOffered(e.target.value)}
+                        placeholder="e.g., Classes 1 to 10 or Public Lending"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Students / Books Capacity</label>
+                      <input
+                        type="text"
+                        value={studentStrength}
+                        onChange={(e) => setStudentStrength(e.target.value)}
+                        placeholder="e.g., 320 Students / 4,500 Books"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Established Year</label>
+                      <input
+                        type="text"
+                        value={establishedYear}
+                        onChange={(e) => setEstablishedYear(e.target.value)}
+                        placeholder="e.g., 1984"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Timings</label>
+                      <input
+                        type="text"
+                        value={timings}
+                        onChange={(e) => setTimings(e.target.value)}
+                        placeholder="e.g., 09:00 AM – 04:00 PM"
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Headmaster / Librarian</label>
+                      <input
+                        type="text"
+                        value={headName}
+                        onChange={(e) => setHeadName(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#1E293B]">Contact Phone</label>
+                      <input
+                        type="text"
+                        value={officePhone}
+                        onChange={(e) => setOfficePhone(e.target.value)}
+                        className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={officeAddress}
+                    onChange={(e) => setOfficeAddress(e.target.value)}
+                    placeholder="Location / Street Address"
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={amenities}
+                    onChange={(e) => setAmenities(e.target.value)}
+                    placeholder="Facilities available (comma separated: Digital Classrooms, Library, Playground, Drinking Water)"
+                    className="w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                  <div className="space-y-2 rounded-xl border border-[#CBD5E1] bg-white p-3">
+                    <label className="block text-xs font-bold text-[#14532D]">
+                      Upload Photos (Single or Multiple — multiple photos render as Carousel)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => setNewPhotoFiles(Array.from(e.target.files || []))}
+                      className="block w-full text-xs text-[#475569]"
+                    />
+                    {newPhotoFiles.length > 0 && (
+                      <p className="text-[11px] font-semibold text-[#166534]">
+                        {newPhotoFiles.length} new photo(s) queued for Google Drive upload
+                      </p>
+                    )}
+                    {existingPhotos.length > 0 && (
+                      <div className="grid grid-cols-3 gap-2 pt-2">
+                        {existingPhotos.map((p, idx) => (
+                          <div key={p.photoId || idx} className="relative overflow-hidden rounded-lg border border-[#E2E8F0]">
+                            <img src={p.imageUrl} alt="" className="h-16 w-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExistingPhotos((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="absolute right-1 top-1 rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 

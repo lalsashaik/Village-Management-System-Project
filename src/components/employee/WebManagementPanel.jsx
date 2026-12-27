@@ -36,6 +36,14 @@ import {
   uploadWebCarouselSlide,
 } from '../../services/portalApiService';
 import { Button } from '../common/Button';
+import { AboutPanchayatEditor } from './AboutPanchayatEditor';
+
+const ABOUT_PANCHAYAT_ROLES = new Set([
+  'super_admin',
+  'verifier',
+  'computer_operator',
+  'digital_assistant',
+]);
 
 const SCOPE_RANK = { state: 4, district: 3, mandal: 2, village: 1 };
 
@@ -58,6 +66,7 @@ const PAGE_SECTIONS = [
 
 export function WebManagementPanel({ employee, initialSection = 'homepage_config' }) {
   const roleDef = employee?.roleDef;
+  const canEditAboutPanchayat = ABOUT_PANCHAYAT_ROLES.has(employee?.role);
   const userRank = SCOPE_RANK[roleDef?.scopeLevel || 'village'] || 1;
   const allowedScopes = useMemo(
     () => SCOPE_OPTIONS.filter((s) => userRank >= s.minRank),
@@ -65,6 +74,7 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
   );
 
   const [scopeLevel, setScopeLevel] = useState(() => {
+    if (initialSection === 'about_panchayat') return 'village';
     const def = roleDef?.scopeLevel || 'village';
     return SCOPE_OPTIONS.some((s) => s.key === def) ? def : 'village';
   });
@@ -163,6 +173,9 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
     if (['carousel', 'ticker_overview', 'pages'].includes(initialSection)) {
       setActiveTab('homepage_config');
       setHomepageSubTab(initialSection);
+    } else if (initialSection === 'about_panchayat') {
+      setScopeLevel('village');
+      setActiveTab('about_panchayat');
     } else {
       setActiveTab(initialSection || 'homepage_config');
     }
@@ -477,7 +490,8 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
 
   return (
     <div className="space-y-6">
-      {/* Scope & Target Jurisdiction Picker */}
+      {/* Scope & Target Jurisdiction Picker (Shown only for State, District, or Mandal staff) */}
+      {roleDef?.scopeLevel !== 'village' && (
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -541,7 +555,7 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
 
           {['mandal', 'village'].includes(scopeLevel) && (
             <div>
-              <label className="block font-bold text-[#334155]">Mandal *</label>
+              <label className="block text-[#334155] font-bold">Mandal *</label>
               <select
                 disabled={lockMandal || !districtId}
                 value={mandalId}
@@ -581,11 +595,15 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
           )}
         </div>
       </div>
+      )}
 
-      {/* Section Tabs: Homepage Configuration | Village Gallery | Facilities & Contacts */}
+      {/* Section Tabs: Homepage Configuration | About Panchayat | Village Gallery | Facilities & Contacts */}
       <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-2xs">
         {[
           { key: 'homepage_config', label: 'Homepage Configuration', icon: Globe },
+          ...(canEditAboutPanchayat
+            ? [{ key: 'about_panchayat', label: 'About Panchayat', icon: Landmark }]
+            : []),
           ...(scopeLevel === 'village'
             ? [
                 { key: 'village_gallery', label: 'Village Gallery', icon: Images },
@@ -599,7 +617,12 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => {
+                if (tab.key === 'about_panchayat' && scopeLevel !== 'village') {
+                  setScopeLevel('village');
+                }
+                setActiveTab(tab.key);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
                 active ? 'bg-[#166534] text-white' : 'bg-[#F8FAFC] text-[#475569] hover:bg-emerald-50 hover:text-[#166534]'
               }`}
@@ -1370,6 +1393,18 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
                 </div>
               </div>
             </div>
+          )}
+
+          {/* TAB 4: EDITABLE ABOUT PANCHAYAT PROFILE (Super Admin, Verifier, Computer Operator, Digital Assistant) */}
+          {activeTab === 'about_panchayat' && canEditAboutPanchayat && (
+            <AboutPanchayatEditor
+              districtId={districtId}
+              mandalId={mandalId}
+              villageId={villageId}
+              villageName={
+                villages.find((v) => v.panchayatId === villageId)?.panchayatName || villageId
+              }
+            />
           )}
         </>
       )}

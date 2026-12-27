@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  ArrowRight,
   CheckCircle2,
   CheckSquare,
   FileBadge2,
@@ -16,6 +15,7 @@ import {
   transitionComplaintRecord,
 } from '../../services/portalApiService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 
 export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFilter = 'All' }) {
   const roleKey = employee?.role;
@@ -144,8 +144,8 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
       )}
 
       {loading ? (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center text-xs text-[#64748B]">
-          Loading pending certificates and pending complaints...
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <Loading label="Loading pending certificates & complaints..." />
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-10 text-center text-xs text-[#64748B]">
@@ -208,21 +208,6 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
 
                   {/* Actions */}
                   <div className="flex flex-wrap items-center gap-2">
-                    {isCert && onNavigateTab && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        rightIcon={ArrowRight}
-                        onClick={() => onNavigateTab('certificates')}
-                      >
-                        {roleKey === 'verifier'
-                          ? 'Verify Certificate'
-                          : roleKey === 'secretary'
-                          ? 'Review & Decide'
-                          : 'Open Certificate Portal'}
-                      </Button>
-                    )}
-
                     {!isCert && roleKey === 'verifier' && item.verifierState === 'pending' && (
                       <button
                         type="button"

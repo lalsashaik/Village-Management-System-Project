@@ -19,6 +19,7 @@ import {
 } from '../../services/portalApiService';
 import { clearLocationCache } from '../../services/locationService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 
 export function LocationMappingPanel({ employee, initialTab = 'geography', initialGeoLevel = 'village' }) {
   const isSuperAdmin = employee?.role === 'super_admin';
@@ -323,8 +324,8 @@ export function LocationMappingPanel({ employee, initialTab = 'geography', initi
       )}
 
       {loading ? (
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-10 text-center text-xs text-[#64748B]">
-          Loading Firebase geography &amp; constituency mappings...
+        <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
+          <Loading label="Loading Firebase geography & constituency mappings..." />
         </div>
       ) : tab === 'geography' ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

@@ -9,6 +9,7 @@ import {
   CheckSquare,
   Clock,
   Database,
+  Droplets,
   FileBadge2,
   FileCheck2,
   FilePlus2,
@@ -16,7 +17,9 @@ import {
   Globe,
   GraduationCap,
   HardDrive,
+  HeartHandshake,
   HeartPulse,
+  Hospital,
   Images,
   Landmark,
   Map as MapIcon,
@@ -28,6 +31,7 @@ import {
   Settings,
   ShieldCheck,
   Sprout,
+  Trees,
   UserCheck,
   UserCog,
   Users,
@@ -52,6 +56,13 @@ export function getSectionHubConfig(tabId, employee) {
             ? 'Manage Mandal Homepage Configuration (Image Carousel, Scrolling Ribbon & Overview, Page-Wise Content) flowing to all Villages in your Mandal, plus Village portals.'
             : 'Manage your Gram Panchayat Homepage Configuration (Image Carousel, Scrolling Ribbon & Overview, Page-Wise Content), Village Gallery & Contacts.';
 
+    const canEditAboutPanchayat = [
+      'super_admin',
+      'verifier',
+      'computer_operator',
+      'digital_assistant',
+    ].includes(roleKey);
+
     return {
       title: 'Web Management — Homepage Configuration & Village Gallery',
       subtitle: scopeSummary,
@@ -66,6 +77,19 @@ export function getSectionHubConfig(tabId, employee) {
           badge: 'Carousel • Ticker • Pages',
           props: { initialSection: 'homepage_config' },
         },
+        ...(canEditAboutPanchayat
+          ? [
+              {
+                key: 'wm_about_panchayat',
+                title: 'About Panchayat Profile',
+                description:
+                  'Edit Basic Info, Revenue Villages, Habitations, Census 2011, Office, Secretariat & Facilities; auto-fetches Sarpanch, Secretary & Ward Members.',
+                icon: Landmark,
+                badge: 'Panchayat Profile View',
+                props: { initialSection: 'about_panchayat' },
+              },
+            ]
+          : []),
         {
           key: 'wm_village_gallery',
           title: 'Village Photo Gallery',
@@ -333,82 +357,6 @@ export function getSectionHubConfig(tabId, employee) {
     };
   }
 
-  if (tabId === 'announcements_news') {
-    return {
-      title: 'Announcements & News Management',
-      subtitle: 'Choose whether to manage public announcements or village/district news articles.',
-      icon: BellRing,
-      cards: [
-        {
-          key: 'ann_manage',
-          title: 'Manage Announcements',
-          description: 'View, edit, attach PDFs/photos, or publish public notices and circulars.',
-          icon: Megaphone,
-          badge: 'Announcements',
-          props: { moduleType: 'announcements', initialOpenCreate: false },
-        },
-        {
-          key: 'ann_create',
-          title: 'Create New Announcement',
-          description: 'Compose and publish a new official announcement directly.',
-          icon: PlusCircle,
-          badge: 'New Notice',
-          props: { moduleType: 'announcements', initialOpenCreate: true },
-        },
-        {
-          key: 'news_manage',
-          title: 'Manage News Articles',
-          description: 'Edit, verify, or publish village development news updates.',
-          icon: Newspaper,
-          badge: 'News',
-          props: { moduleType: 'news', initialOpenCreate: false },
-        },
-        {
-          key: 'news_create',
-          title: 'Create News Article',
-          description: 'Publish a new development news story with Drive photo attachments.',
-          icon: PlusCircle,
-          badge: 'New Story',
-          props: { moduleType: 'news', initialOpenCreate: true },
-        },
-      ],
-    };
-  }
-
-  if (tabId === 'events') {
-    return {
-      title: 'Events Management',
-      subtitle: 'Manage Gram Sabha meetings, health camps, awareness drives, and public events.',
-      icon: CalendarDays,
-      cards: [
-        {
-          key: 'evt_manage',
-          title: 'All Events & Programmes',
-          description: 'Browse, edit, upload event photos, and manage scheduled events.',
-          icon: CalendarDays,
-          badge: 'All Events',
-          props: { moduleType: 'events', initialStatusFilter: 'All', initialOpenCreate: false },
-        },
-        {
-          key: 'evt_create',
-          title: 'Create New Event',
-          description: 'Add a new Gram Sabha, health camp, or public programme.',
-          icon: PlusCircle,
-          badge: 'New Event',
-          props: { moduleType: 'events', initialStatusFilter: 'All', initialOpenCreate: true },
-        },
-        {
-          key: 'evt_published',
-          title: 'Published Public Events',
-          description: 'Review events currently live on the Mana Ooru Public Portal.',
-          icon: CheckCircle2,
-          badge: 'Published',
-          props: { moduleType: 'events', initialStatusFilter: 'published', initialOpenCreate: false },
-        },
-      ],
-    };
-  }
-
   if (tabId === 'admin') {
     const allCards = [
       {
@@ -566,37 +514,76 @@ export function getSectionHubConfig(tabId, employee) {
     };
   }
 
-  if (tabId === 'files') {
+  if (tabId === 'facilities') {
     return {
-      title: 'Data Storage & Google Drive Files',
-      subtitle: 'Inspect permanent Drive connection, upload village files, or manage stored folders.',
-      icon: HardDrive,
+      title: 'Facilities Management',
+      subtitle:
+        'Select any village facility category to view current records and add entries with optional single or multiple carousel pictures.',
+      icon: Building2,
       cards: [
         {
-          key: 'drive_all',
-          title: 'Google Drive Storage & Uploader',
-          description: 'Check Drive connection status, upload documents/images, and manage stored records.',
-          icon: FolderUp,
-          badge: 'Drive Manager',
-          props: {},
+          key: 'fac_education',
+          title: 'Schools & Education',
+          description: 'Manage schools, libraries, anganwadis, colleges & learning facilities.',
+          icon: GraduationCap,
+          badge: 'Education',
+          props: { initialCategory: 'education' },
         },
-      ],
-    };
-  }
-
-  if (tabId === 'profile') {
-    return {
-      title: 'Profile Settings',
-      subtitle: 'Review your official employee assignment, 9-digit ID, and update profile preferences.',
-      icon: UserCog,
-      cards: [
         {
-          key: 'profile_edit',
-          title: 'My Official Profile & Settings',
-          description: 'View role, Panchayat jurisdiction, and update editable personal details.',
-          icon: UserCog,
-          badge: 'Account',
-          props: {},
+          key: 'fac_water_resources',
+          title: 'Water Resources',
+          description: 'Manage drinking water schemes, overhead tanks, ponds, canals & borewells.',
+          icon: Droplets,
+          badge: 'Water',
+          props: { initialCategory: 'water_resources' },
+        },
+        {
+          key: 'fac_agriculture',
+          title: 'Agriculture',
+          description: 'Manage Rythu Bharosa Kendras, soil testing labs & seed centers.',
+          icon: Sprout,
+          badge: 'Agriculture',
+          props: { initialCategory: 'agriculture' },
+        },
+        {
+          key: 'fac_horticulture',
+          title: 'Horticulture',
+          description: 'Manage nurseries, orchard units & micro-irrigation facilities.',
+          icon: Trees,
+          badge: 'Horticulture',
+          props: { initialCategory: 'horticulture' },
+        },
+        {
+          key: 'fac_animal_husbandry',
+          title: 'Animal Husbandry',
+          description: 'Manage veterinary hospitals, dairy centers & livestock support.',
+          icon: HeartHandshake,
+          badge: 'Livestock',
+          props: { initialCategory: 'animal_husbandry' },
+        },
+        {
+          key: 'fac_health',
+          title: 'Health & Sanitation',
+          description: 'Manage PHCs, village health clinics, sub-centers & sanitation units.',
+          icon: Hospital,
+          badge: 'Health',
+          props: { initialCategory: 'health' },
+        },
+        {
+          key: 'fac_infrastructure',
+          title: 'Infrastructure',
+          description: 'Manage roads, community halls, Rythu Bazars, playgrounds & street lights.',
+          icon: Building2,
+          badge: 'Infrastructure',
+          props: { initialCategory: 'infrastructure' },
+        },
+        {
+          key: 'fac_other_facilities',
+          title: 'Other Basic & Important Facilities',
+          description: 'Manage Post Office, Fair Price Shops, Banks/ATMs & essential village facilities.',
+          icon: Landmark,
+          badge: 'Essential',
+          props: { initialCategory: 'other_facilities' },
         },
       ],
     };

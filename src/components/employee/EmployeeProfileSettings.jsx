@@ -2,12 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
+  Building2,
   CheckCircle2,
+  Clock3,
   KeyRound,
   Lock,
+  MapPin,
+  PencilLine,
   Shield,
   UploadCloud,
+  User,
   UserCog,
+  X,
 } from 'lucide-react';
 import { DEPARTMENT_OPTIONS } from '../../config/rolesConfig';
 import {
@@ -20,6 +26,7 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
   const roleDef = employee?.roleDef;
   const isSuperAdmin = employee?.role === 'super_admin';
 
+  const [isEditing, setIsEditing] = useState(false);
   const [displayName, setDisplayName] = useState(employee?.displayName || '');
   const [email, setEmail] = useState(employee?.email || '');
   const [mobileNumber, setMobileNumber] = useState(employee?.mobileNumber || '');
@@ -71,6 +78,7 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
       await updateSelfProfile(fd);
       setPhotoFile(null);
       setPhotoPreview(null);
+      setIsEditing(false);
       setFeedback({
         type: 'success',
         text: 'Super Admin profile details have been updated across the portal.',
@@ -106,13 +114,43 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
   ];
 
   const avatarSrc = photoPreview || employee?.photoUrl;
+  const scopeText =
+    [employee?.villageId, employee?.mandalId, employee?.districtId].filter(Boolean).join(' › ') ||
+    'Andhra Pradesh (Statewide)';
+
+  const profileGroups = [
+    {
+      title: 'Identity & Contact Information',
+      icon: User,
+      items: [
+        { label: 'Full Name', value: employee?.displayName || '—' },
+        { label: 'Employee / User ID', value: employee?.employeeId || '—', mono: true },
+        { label: 'Official Email ID', value: employee?.email || '—' },
+        { label: 'Mobile Number', value: employee?.mobileNumber || 'Not provided' },
+        { label: 'Gender', value: employee?.gender || 'Not specified' },
+      ],
+    },
+    {
+      title: 'Official Role & Office Jurisdiction',
+      icon: Building2,
+      items: [
+        { label: 'Assigned Role', value: employee?.roleLabel || employee?.role || '—' },
+        { label: 'Designation', value: employee?.designation || employee?.roleLabel || '—' },
+        { label: 'Department', value: employee?.department || 'General' },
+        { label: 'District', value: employee?.districtId || 'Statewide (All Districts)' },
+        { label: 'Mandal', value: employee?.mandalId || 'All Mandals' },
+        { label: 'Village / Gram Panchayat', value: employee?.villageId || employee?.panchayatId || 'All Villages' },
+      ],
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs">
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E8F0] pb-5">
-          <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50 text-[#166534]">
+      {/* Read-Only Clean Employee Profile Overview */}
+      <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] bg-gradient-to-r from-[#F8FAFC] via-white to-[#F0FDF4] px-6 py-5">
+          <div className="flex items-center gap-4">
+            <div className="flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-emerald-200 bg-emerald-50 text-[#166534] shadow-xs">
               {avatarSrc ? (
                 <img
                   src={avatarSrc}
@@ -120,77 +158,162 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <UserCog className="h-7 w-7" />
+                <UserCog className="h-8 w-8" />
               )}
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-extrabold text-[#1E293B]">
+                <h2 className="text-xl font-extrabold tracking-tight text-[#0F172A]">
                   {employee?.displayName || employee?.email}
                 </h2>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#166534]">
-                  <BadgeCheck className="h-3.5 w-3.5" /> ID: {employee?.employeeId}
+                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#166534]">
+                  <BadgeCheck className="h-3.5 w-3.5" /> ID: {employee?.employeeId || '—'}
+                </span>
+                <span
+                  className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                    employee?.status === 'active'
+                      ? 'bg-emerald-100 text-[#166534]'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {employee?.status || 'active'} • {employee?.officeStatus || 'posted'}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#64748B]">
-                {employee?.email}
-                {employee?.mobileNumber ? ` • ${employee.mobileNumber}` : ''} &bull;{' '}
-                {employee?.designation || employee?.roleLabel} &bull; Dept:{' '}
-                {employee?.department || 'General'}
-              </p>
-              <p className="mt-1 text-[11px] text-[#64748B]">
-                Scope:{' '}
-                <strong className="text-[#1E293B]">
-                  {[employee?.villageId, employee?.mandalId, employee?.districtId]
-                    .filter(Boolean)
-                    .join(' > ') || 'Andhra Pradesh (Statewide)'}
-                </strong>{' '}
-                &bull; Status: <strong className="uppercase">{employee?.status}</strong> (
-                {employee?.officeStatus || 'posted'})
-              </p>
-              {employee?.officeAddress && (
-                <p className="mt-0.5 text-[11px] text-[#64748B]">
-                  Office: {employee.officeAddress}
-                </p>
-              )}
-              <p className="mt-0.5 text-[10px] text-[#94A3B8]">
-                Created:{' '}
-                {employee?.createdAt ? new Date(employee.createdAt).toLocaleDateString() : '—'}{' '}
-                &bull; Last Login:{' '}
-                {employee?.lastLoginAt ? new Date(employee.lastLoginAt).toLocaleString() : 'Active'}
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#475569]">
+                <span>{employee?.designation || employee?.roleLabel}</span>
+                <span className="text-[#CBD5E1]">&bull;</span>
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 text-[#166534]" />
+                  {scopeText}
+                </span>
               </p>
             </div>
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={KeyRound}
-            onClick={handlePasswordReset}
-          >
-            Generate Password Reset Link
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isSuperAdmin && (
+              <Button
+                variant={isEditing ? 'secondary' : 'primary'}
+                size="sm"
+                leftIcon={isEditing ? X : PencilLine}
+                onClick={() => setIsEditing((prev) => !prev)}
+              >
+                {isEditing ? 'Close Edit Form' : 'Edit Profile'}
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={KeyRound}
+              onClick={handlePasswordReset}
+            >
+              Generate Password Reset Link
+            </Button>
+          </div>
         </div>
 
-        {/* Permission Matrix */}
-        <div className="mt-5">
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#475569]">
-            <Shield className="h-3.5 w-3.5 text-[#166534]" />
-            <span>Assigned Role Permissions (Server-Enforced)</span>
-          </p>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {permBadges.map((p) => (
-              <div
-                key={p.label}
-                className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${
-                  p.enabled
-                    ? 'border-emerald-200 bg-emerald-50/70 text-[#166534]'
-                    : 'border-slate-200 bg-slate-50 text-slate-400 line-through'
-                }`}
-              >
-                {p.label}
+        {/* Clean Structured Read-Only Details Grid */}
+        <div className="divide-y divide-[#E2E8F0] p-6 space-y-6">
+          {profileGroups.map((group) => {
+            const GroupIcon = group.icon;
+            return (
+              <div key={group.title} className="pt-5 first:pt-0">
+                <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#475569]">
+                  <GroupIcon className="h-4 w-4 text-[#166534]" />
+                  <span>{group.title}</span>
+                </h3>
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {group.items.map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 px-4 py-3"
+                    >
+                      <dt className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                        {item.label}
+                      </dt>
+                      <dd
+                        className={`mt-1 text-sm font-semibold text-[#0F172A] break-words ${
+                          item.mono ? 'font-mono text-[#166534]' : ''
+                        }`}
+                      >
+                        {item.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               </div>
-            ))}
+            );
+          })}
+
+          {/* Office Address & Account Activity Row */}
+          <div className="pt-5">
+            <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#475569]">
+              <Clock3 className="h-4 w-4 text-[#166534]" />
+              <span>Office Location &amp; Account Activity</span>
+            </h3>
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="sm:col-span-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 px-4 py-3">
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                  Office / Secretariat Address
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#0F172A]">
+                  {employee?.officeAddress || 'Not specified'}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 px-4 py-3">
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                  Account Created
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#0F172A]">
+                  {employee?.createdAt
+                    ? new Date(employee.createdAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : '—'}
+                </dd>
+              </div>
+              <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/80 px-4 py-3">
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                  Last Login
+                </dt>
+                <dd className="mt-1 text-sm font-semibold text-[#0F172A]">
+                  {employee?.lastLoginAt
+                    ? new Date(employee.lastLoginAt).toLocaleString('en-IN')
+                    : 'Current Session'}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Assigned Role Permissions */}
+          <div className="pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#475569]">
+                <Shield className="h-4 w-4 text-[#166534]" />
+                <span>Assigned Role Permissions (Server-Enforced)</span>
+              </p>
+              {!isSuperAdmin && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#64748B]">
+                  <Lock className="h-3 w-3" /> Read-only profile — contact an authorized administrator to request updates.
+                </span>
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {permBadges.map((p) => (
+                <div
+                  key={p.label}
+                  className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${
+                    p.enabled
+                      ? 'border-emerald-200 bg-emerald-50/70 text-[#166534]'
+                      : 'border-slate-200 bg-slate-50 text-slate-400 line-through'
+                  }`}
+                >
+                  {p.label}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -224,7 +347,7 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
         </div>
       )}
 
-      {isSuperAdmin ? (
+      {isSuperAdmin && isEditing && (
         <form
           onSubmit={handleSave}
           className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs space-y-4"
@@ -236,7 +359,7 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
               </h3>
               <p className="text-xs text-[#64748B]">
                 Update your full name, designation, mobile number, department, office address, and
-                photograph shown on the Employee Portal and audit logs.
+                photograph shown on the Employee Portal.
               </p>
             </div>
             <button
@@ -351,21 +474,15 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
             </div>
           </div>
 
-          <div className="flex justify-end border-t border-[#E2E8F0] pt-4">
+          <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setIsEditing(false)}>
+              Cancel
+            </Button>
             <Button type="submit" size="sm" disabled={saving}>
               {saving ? 'Saving Profile...' : 'Save Super Admin Profile'}
             </Button>
           </div>
         </form>
-      ) : (
-        <section className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-5 text-xs text-[#64748B] flex items-center gap-3">
-          <Lock className="h-4 w-4 shrink-0 text-[#475569]" />
-          <span>
-            Self-service profile editing is enabled exclusively for the{' '}
-            <strong className="text-[#1E293B]">Super Admin</strong> role. Contact your District /
-            Mandal Manager or Panchayat Secretary to update your name, mobile, or designation.
-          </span>
-        </section>
       )}
     </div>
   );

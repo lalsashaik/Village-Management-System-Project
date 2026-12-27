@@ -26,6 +26,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 import {
   CERTIFICATE_STATUS_META,
   fetchAdminCertificateConfig,
@@ -1136,7 +1137,7 @@ export function CertificateManagementPanel({
           </div>
 
           {loading ? (
-            <div className="h-44 animate-pulse rounded-xl bg-slate-100" />
+            <Loading label="Loading certificate applications..." />
           ) : queueData.items.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#CBD5E1] p-10 text-center text-xs text-[#64748B]">
               No certificate applications found in your queue matching the current filters.
@@ -1297,9 +1298,7 @@ export function CertificateManagementPanel({
             </div>
 
             {detailLoading ? (
-              <div className="p-10 text-center text-sm text-[#64748B]">
-                Loading complete application details &amp; Drive document references...
-              </div>
+              <Loading label="Loading application details & Drive document references..." />
             ) : (
               selectedDetail?.application && (
                 <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
@@ -1349,12 +1348,14 @@ export function CertificateManagementPanel({
                         {selectedDetail.application.panchayatDetails?.mandalName},{' '}
                         {selectedDetail.application.panchayatDetails?.districtName}
                       </p>
-                      <p>
-                        <strong>Drive Folder:</strong>{' '}
-                        <span className="font-mono text-[11px]">
-                          {selectedDetail.application.driveFolderPath}
-                        </span>
-                      </p>
+                      {employee?.role === 'super_admin' && selectedDetail.application.driveFolderPath && (
+                        <p>
+                          <strong>Drive Folder:</strong>{' '}
+                          <span className="font-mono text-[11px]">
+                            {selectedDetail.application.driveFolderPath}
+                          </span>
+                        </p>
+                      )}
                       {Object.entries(
                         selectedDetail.application.applicantDetails?.extraDetails || {}
                       ).map(([k, v]) => (
@@ -1369,7 +1370,7 @@ export function CertificateManagementPanel({
                   <div>
                     <h4 className="mb-2 flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#334155]">
                       <FileText className="h-4 w-4 text-[#166534]" />
-                      Supporting Documents Stored in Google Drive
+                      Supporting Documents
                     </h4>
                     <div className="space-y-2">
                       {Object.values(selectedDetail.application.uploadedDocuments || {}).map(

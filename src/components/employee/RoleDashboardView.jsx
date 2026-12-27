@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ArrowRight,
-  Bell,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -16,11 +14,11 @@ import {
 import { ROLE_DASHBOARD_META } from '../../config/rolesConfig';
 import { fetchRoleDashboardSummary } from '../../services/portalApiService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 import { formatShortEmployeeName } from './EmployeeHeader';
 
-export function RoleDashboardView({ employee, onNavigateTab }) {
+export function RoleDashboardView({ employee }) {
   const roleKey = employee?.role || 'secretary';
-  const roleDef = employee?.roleDef;
   const meta = ROLE_DASHBOARD_META[roleKey] || ROLE_DASHBOARD_META.secretary;
 
   const [summary, setSummary] = useState(null);
@@ -60,53 +58,47 @@ export function RoleDashboardView({ employee, onNavigateTab }) {
 
   const kpiCards = [];
   if (roleKey === 'super_admin') {
-    kpiCards.push({ label: 'Districts', value: geo.districts, icon: Landmark, tab: 'admin' });
-    kpiCards.push({ label: 'Mandals', value: geo.mandals, icon: Building2, tab: 'reports' });
-    kpiCards.push({ label: 'Villages / Panchayats', value: geo.villages, icon: MapPin, tab: 'modules' });
+    kpiCards.push({ label: 'Districts', value: geo.districts, icon: Landmark });
+    kpiCards.push({ label: 'Mandals', value: geo.mandals, icon: Building2 });
+    kpiCards.push({ label: 'Villages / Panchayats', value: geo.villages, icon: MapPin });
     kpiCards.push({
       label: `Employees (${emp.active} Active / ${emp.inactive} Inactive)`,
       value: emp.total,
       icon: Users,
-      tab: 'employees',
     });
   } else if (roleKey === 'district_manager') {
-    kpiCards.push({ label: 'District Mandals', value: geo.mandals, icon: Building2, tab: 'reports' });
-    kpiCards.push({ label: 'District Villages', value: geo.villages, icon: MapPin, tab: 'modules' });
-    kpiCards.push({ label: 'District Employees', value: emp.total, icon: Users, tab: 'employees' });
+    kpiCards.push({ label: 'District Mandals', value: geo.mandals, icon: Building2 });
+    kpiCards.push({ label: 'District Villages', value: geo.villages, icon: MapPin });
+    kpiCards.push({ label: 'District Employees', value: emp.total, icon: Users });
   } else if (roleKey === 'mandal_manager') {
-    kpiCards.push({ label: 'Mandal Villages', value: geo.villages, icon: MapPin, tab: 'modules' });
-    kpiCards.push({ label: 'Mandal Staff', value: emp.total, icon: Users, tab: 'employees' });
+    kpiCards.push({ label: 'Mandal Villages', value: geo.villages, icon: MapPin });
+    kpiCards.push({ label: 'Mandal Staff', value: emp.total, icon: Users });
   } else {
     kpiCards.push({
       label: 'Authorized Village / Dept',
       value: employee?.villageId || employee?.department || 'AP',
       icon: MapPin,
-      tab: 'modules',
     });
-    kpiCards.push({ label: 'Managed Records', value: wf.total, icon: FileText, tab: 'modules' });
+    kpiCards.push({ label: 'Managed Records', value: wf.total, icon: FileText });
   }
 
   kpiCards.push({
     label: 'Pending Verification / Submitted',
     value: wf.draft + wf.submitted + wf.returned,
     icon: Clock,
-    tab: roleDef?.allowedModules?.includes('verification') ? 'verification' : 'announcements',
   });
   kpiCards.push({
     label: 'Pending Approvals (Verified)',
     value: wf.verified + wf.approved,
     icon: ShieldCheck,
-    tab: roleDef?.allowedModules?.includes('verification') ? 'verification' : 'announcements',
   });
   kpiCards.push({
     label: 'Published to Public Portal',
     value: wf.published,
     icon: CheckCircle2,
-    tab: 'announcements',
   });
 
   const pendingTasks = summary?.pendingTasks || [];
-  const notifications = summary?.notifications || [];
 
   return (
     <div className="space-y-6">
@@ -151,134 +143,85 @@ export function RoleDashboardView({ employee, onNavigateTab }) {
         </div>
       )}
 
-      {/* KPI Metrics Grid */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* KPI Metrics Grid — Always fits cleanly in a single row on desktop */}
+      <div
+        className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+          kpiCards.length >= 7
+            ? 'xl:grid-cols-7 lg:grid-cols-4'
+            : kpiCards.length === 6
+              ? 'xl:grid-cols-6 lg:grid-cols-3'
+              : kpiCards.length === 5
+                ? 'lg:grid-cols-5'
+                : 'lg:grid-cols-4'
+        }`}
+      >
         {kpiCards.map((card) => {
           const IconComp = card.icon;
           return (
-            <button
+            <div
               key={card.label}
-              type="button"
-              onClick={() => onNavigateTab(card.tab)}
-              className="group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 text-left shadow-2xs transition-all hover:-translate-y-0.5 hover:border-[#166534]/40 cursor-pointer"
+              className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 text-left shadow-2xs"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] group-hover:bg-[#166534] group-hover:text-white transition-colors">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#166534]">
                   <IconComp className="h-5 w-5" />
                 </div>
-                <ArrowRight className="h-4 w-4 text-[#94A3B8] group-hover:text-[#166534]" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-extrabold text-[#1E293B]">
-                  {loading ? '—' : card.value}
-                </p>
+                {loading ? (
+                  <div className="flex h-8 items-center">
+                    <span
+                      className="inline-block h-6 w-6 animate-spin rounded-full border-2 border-emerald-200 border-t-[#166534] border-r-[#F59E0B]"
+                      aria-label="Loading metric"
+                    />
+                  </div>
+                ) : (
+                  <p className="truncate text-2xl font-extrabold text-[#1E293B]" title={String(card.value)}>
+                    {card.value}
+                  </p>
+                )}
                 <p className="mt-0.5 text-xs font-semibold text-[#64748B]">{card.label}</p>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>
 
-      {/* Left: Pending Tasks | Right: Region-Scoped Notifications */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Pending Tasks (Left) */}
-        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs lg:col-span-6">
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#1E293B]">
-              <ClipboardList className="h-4 w-4 text-[#166534]" />
-              <span>Pending Tasks ({pendingTasks.length})</span>
-            </h2>
-            {roleDef?.allowedModules?.includes('verification') && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('verification')}
-                className="text-xs font-semibold text-[#166534] hover:underline cursor-pointer"
-              >
-                Open Queue
-              </button>
-            )}
-          </div>
+      {/* Pending Tasks Overview */}
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs">
+        <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#1E293B]">
+            <ClipboardList className="h-4 w-4 text-[#166534]" />
+            <span>Pending Tasks ({pendingTasks.length})</span>
+          </h2>
+        </div>
 
-          {loading ? (
-            <div className="mt-4 h-36 animate-pulse rounded-xl bg-slate-100" />
-          ) : pendingTasks.length === 0 ? (
-            <p className="mt-8 text-center text-xs text-[#64748B]">
-              No pending drafts, submissions, or corrections in your scope.
-            </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-[#E2E8F0]">
-              {pendingTasks.slice(0, 6).map((task) => (
-                <li key={task.id} className="py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab(task.targetTab || 'verification')}
-                    className="flex w-full items-start justify-between gap-2 text-left hover:text-[#166534] cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-[#1E293B]">{task.title}</p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
-                        {task.kind} &bull; {task.description}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
-                      {task.status}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        {/* Regional Notifications (Right) */}
-        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs lg:col-span-6">
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#1E293B]">
-              <Bell className="h-4 w-4 text-[#F59E0B]" />
-              <span>Notifications (Your Region Hierarchy)</span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('notifications')}
-              className="text-xs font-semibold text-[#166534] hover:underline cursor-pointer"
-            >
-              View All
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="mt-4 h-36 animate-pulse rounded-xl bg-slate-100" />
-          ) : notifications.length === 0 ? (
-            <p className="mt-8 text-center text-xs text-[#64748B]">
-              No state, district, mandal, or village notifications right now.
-            </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-[#E2E8F0]">
-              {notifications.slice(0, 6).map((n) => (
-                <li key={n.id} className="py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab(n.targetTab || 'notifications')}
-                    className="flex w-full items-start justify-between gap-2 text-left hover:text-[#166534] cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-[#1E293B]">{n.title}</p>
-                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[#64748B]">
-                        {n.description}
-                      </p>
-                    </div>
-                    {n.scopeTag && (
-                      <span className="shrink-0 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-[#166534]">
-                        {n.scopeTag}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+        {loading ? (
+          <Loading label="Loading pending tasks..." />
+        ) : pendingTasks.length === 0 ? (
+          <p className="mt-8 text-center text-xs text-[#64748B]">
+            No pending drafts, submissions, or corrections in your scope.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-[#E2E8F0]">
+            {pendingTasks.slice(0, 8).map((task) => (
+              <li key={task.id} className="py-2.5">
+                <div className="flex w-full items-start justify-between gap-2 text-left">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-bold text-[#1E293B]">{task.title}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
+                      {task.kind} &bull; {task.description}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-900">
+                    {task.status}
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

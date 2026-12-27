@@ -15,12 +15,23 @@ import apLogo from '../../assets/images/aplogo.png';
 import apMapImg from '../../assets/images/ap-map-2.png';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
+import { useFeedback } from '../../context/FeedbackContext';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { Button } from '../../components/common/Button';
 
 export function EmployeeLoginPage() {
-  const { authUser, employee, loading, profileError, signIn, signOut, requestPasswordReset } =
-    useEmployeeAuth();
+  const {
+    authUser,
+    employee,
+    loading,
+    profileError,
+    sessionExpiredNotice,
+    clearSessionExpiredNotice,
+    signIn,
+    signOut,
+    requestPasswordReset,
+  } = useEmployeeAuth();
+  const { beginAction, endAction, showSuccess } = useFeedback();
   const navigate = useNavigate();
 
   const [identifier, setIdentifier] = useState('');
@@ -38,7 +49,7 @@ export function EmployeeLoginPage() {
 
   useEffect(() => {
     if (!loading && authUser && employee?.roleDef) {
-      navigate('/employee/dashboard', { replace: true });
+      navigate('/portal/dashboard', { replace: true });
     }
   }, [loading, authUser, employee, navigate]);
 
@@ -64,8 +75,10 @@ export function EmployeeLoginPage() {
     }
 
     setSubmitting(true);
+    const actId = beginAction('Signing into Employee Portal...');
     try {
       await signIn(identifier, password);
+      showSuccess('Signed In!', 'Welcome to the Mana Ooru Employee Portal.');
     } catch (err) {
       const msg = String(err?.code || err?.message || '');
       if (msg.includes('invalid-credential') || msg.includes('wrong-password')) {
@@ -76,6 +89,7 @@ export function EmployeeLoginPage() {
         setError(err?.message || 'Unable to sign in with Firebase Authentication.');
       }
     } finally {
+      endAction(actId);
       setSubmitting(false);
     }
   };
@@ -88,12 +102,15 @@ export function EmployeeLoginPage() {
       return;
     }
     setResetting(true);
+    const actId = beginAction('Sending Password Reset Link...');
     try {
       const res = await requestPasswordReset(identifier);
       setInfoMsg(res.message);
+      showSuccess('Reset Email Sent', res.message);
     } catch (err) {
       setError(err?.message || 'Unable to send password reset email.');
     } finally {
+      endAction(actId);
       setResetting(false);
     }
   };
@@ -303,6 +320,16 @@ export function EmployeeLoginPage() {
             </div>
           )}
 
+          {sessionExpiredNotice && !error && (
+            <div
+              role="status"
+              className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{sessionExpiredNotice}</span>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -320,7 +347,7 @@ export function EmployeeLoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <form onSubmit={handleSubmit} autoComplete="off" className="mt-6 space-y-5">
             <div>
               <label
                 htmlFor="employee-identifier"
@@ -335,11 +362,15 @@ export function EmployeeLoginPage() {
                 />
                 <input
                   id="employee-identifier"
+                  name="vms_emp_identifier"
                   type="text"
-                  autoComplete="username"
+                  autoComplete="off"
                   required
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    clearSessionExpiredNotice?.();
+                    setIdentifier(e.target.value);
+                  }}
                   placeholder="Enter 9-digit User ID (e.g. 260150000) or Email"
                   className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-3 pl-10 pr-4 text-sm text-[#1E293B] transition-all duration-200 focus:border-[#0B4EA2] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0B4EA2]/10"
                 />
@@ -360,8 +391,9 @@ export function EmployeeLoginPage() {
                 />
                 <input
                   id="employee-password"
+                  name="vms_emp_password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

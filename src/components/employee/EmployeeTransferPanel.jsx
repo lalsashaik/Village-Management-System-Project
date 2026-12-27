@@ -34,6 +34,7 @@ import {
   updateEmployeeAccountById,
 } from '../../services/employeeDirectoryApiService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 
 export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
   const roleDef = employee?.roleDef;
@@ -858,7 +859,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
         </div>
 
         {listLoading ? (
-          <div className="mt-4 h-24 animate-pulse rounded-xl bg-slate-100" />
+          <Loading label="Loading employee directory..." />
         ) : filteredStaff.length === 0 ? (
           <p className="mt-6 text-center text-xs text-[#64748B]">
             No employee records match your filter.

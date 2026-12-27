@@ -21,6 +21,7 @@ import {
   fetchScopedReport,
 } from '../../services/portalApiService';
 import { Button } from '../common/Button';
+import { Loading } from '../common/Loading';
 import {
   DonutStatusChart,
   HorizontalBarChart,
@@ -379,59 +380,63 @@ export function ReportsExportPanel({ employee, initialReportType = null }) {
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-            <select
-              value={filters.districtId}
-              disabled={lockDistrict}
-              onChange={(e) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  districtId: e.target.value,
-                  mandalId: 'All',
-                  villageId: 'All',
-                }))
-              }
-              className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
-              aria-label="Filter by District"
-            >
-              <option value="All">All Districts</option>
-              {districts.map((d) => (
-                <option key={d.districtId} value={d.districtId}>
-                  {d.districtName}
-                </option>
-              ))}
-            </select>
+            {scopeLevel !== 'village' && (
+              <>
+                <select
+                  value={filters.districtId}
+                  disabled={lockDistrict}
+                  onChange={(e) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      districtId: e.target.value,
+                      mandalId: 'All',
+                      villageId: 'All',
+                    }))
+                  }
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  aria-label="Filter by District"
+                >
+                  <option value="All">All Districts</option>
+                  {districts.map((d) => (
+                    <option key={d.districtId} value={d.districtId}>
+                      {d.districtName}
+                    </option>
+                  ))}
+                </select>
 
-            <select
-              value={filters.mandalId}
-              disabled={lockMandal || filters.districtId === 'All'}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, mandalId: e.target.value, villageId: 'All' }))
-              }
-              className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
-              aria-label="Filter by Mandal"
-            >
-              <option value="All">All Mandals</option>
-              {mandals.map((m) => (
-                <option key={m.mandalId} value={m.mandalId}>
-                  {m.mandalName}
-                </option>
-              ))}
-            </select>
+                <select
+                  value={filters.mandalId}
+                  disabled={lockMandal || filters.districtId === 'All'}
+                  onChange={(e) =>
+                    setFilters((prev) => ({ ...prev, mandalId: e.target.value, villageId: 'All' }))
+                  }
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  aria-label="Filter by Mandal"
+                >
+                  <option value="All">All Mandals</option>
+                  {mandals.map((m) => (
+                    <option key={m.mandalId} value={m.mandalId}>
+                      {m.mandalName}
+                    </option>
+                  ))}
+                </select>
 
-            <select
-              value={filters.villageId}
-              disabled={lockVillage || filters.mandalId === 'All'}
-              onChange={(e) => setFilters((prev) => ({ ...prev, villageId: e.target.value }))}
-              className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
-              aria-label="Filter by Village"
-            >
-              <option value="All">All Villages / Panchayats</option>
-              {villages.map((v) => (
-                <option key={v.panchayatId} value={v.panchayatId}>
-                  {v.panchayatName}
-                </option>
-              ))}
-            </select>
+                <select
+                  value={filters.villageId}
+                  disabled={lockVillage || filters.mandalId === 'All'}
+                  onChange={(e) => setFilters((prev) => ({ ...prev, villageId: e.target.value }))}
+                  className="rounded-xl border border-[#E2E8F0] bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                  aria-label="Filter by Village"
+                >
+                  <option value="All">All Villages / Panchayats</option>
+                  {villages.map((v) => (
+                    <option key={v.panchayatId} value={v.panchayatId}>
+                      {v.panchayatName}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
 
             <select
               value={filters.department}
@@ -656,7 +661,7 @@ export function ReportsExportPanel({ employee, initialReportType = null }) {
         </div>
 
         {loading ? (
-          <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
+          <Loading label="Loading analytics & reports..." />
         ) : !report?.rows?.length ? (
           <p className="py-8 text-center text-xs text-[#64748B]">
             No Firebase records matched the selected report type and filters.

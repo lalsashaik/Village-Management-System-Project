@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { ScrollToTopButton } from '../../components/common/ScrollToTopButton';
+import { Loading } from '../../components/common/Loading';
 import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
 import {
   deleteDriveFile,
@@ -10,7 +11,6 @@ import {
   startGoogleDriveOAuth,
   transitionDriveFileWorkflow,
 } from '../../services/driveApiService';
-import { fetchRoleDashboardSummary } from '../../services/portalApiService';
 import { EmployeeHeader } from '../../components/employee/EmployeeHeader';
 import { EmployeeSidebar } from '../../components/employee/EmployeeSidebar';
 import { DriveConnectionBanner } from '../../components/employee/DriveConnectionBanner';
@@ -26,15 +26,36 @@ import { VerificationQueuePanel } from '../../components/employee/VerificationQu
 import { CertificateManagementPanel } from '../../components/employee/CertificateManagementPanel';
 import { LocationMappingPanel } from '../../components/employee/LocationMappingPanel';
 import { CentralModulesPanel } from '../../components/employee/CentralModulesPanel';
-import { PortalNotificationsPanel } from '../../components/employee/PortalNotificationsPanel';
 import { ReportsExportPanel } from '../../components/employee/ReportsExportPanel';
 import { EmployeeProfileSettings } from '../../components/employee/EmployeeProfileSettings';
 import { WebManagementPanel } from '../../components/employee/WebManagementPanel';
+import { FacilitiesManagementPanel } from '../../components/employee/FacilitiesManagementPanel';
 import {
   SectionSubMenuHub,
   SubMenuBackBar,
 } from '../../components/employee/SectionSubMenuHub';
 import { getSectionHubConfig } from '../../components/employee/employeeHubConfig';
+
+export const EMPLOYEE_TAB_TO_ROUTE = {
+  dashboard: '/portal/dashboard',
+  web_management: '/portal/homepage-management',
+  certificates: '/portal/certificates',
+  verification: '/portal/verifications',
+  mapping: '/portal/location-mapping',
+  announcements_news: '/portal/notifications',
+  announcements: '/portal/notifications',
+  news: '/portal/notifications',
+  events: '/portal/events',
+  admin: '/portal/administration-management',
+  facilities: '/portal/facilities',
+  modules: '/portal/citizen-village-data',
+  employees: '/portal/employees-transfers',
+  transfers: '/portal/employees-transfers',
+  reports: '/portal/reports-export',
+  notifications: '/portal/notifications',
+  files: '/portal/data-storage',
+  profile: '/portal/profile-settings',
+};
 
 export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   const { authUser, employee, loading: authLoading, profileError, signOut, reloadProfile } =
@@ -45,6 +66,8 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [activeSubCard, setActiveSubCard] = useState(null);
+  const [sectionTransitioning, setSectionTransitioning] = useState(false);
+  const prevViewKeyRef = useRef(`${initialTab}::`);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -53,7 +76,6 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
       return false;
     }
   });
-  const [notificationCount, setNotificationCount] = useState(0);
   const [driveStatus, setDriveStatus] = useState(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [connectingOAuth, setConnectingOAuth] = useState(false);
@@ -83,7 +105,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   // Redirect unauthenticated users cleanly to Employee Login
   useEffect(() => {
     if (!authLoading && (!authUser || !employee?.roleDef)) {
-      navigate('/employee/login', { replace: true });
+      navigate('/portal/login', { replace: true });
     }
   }, [authLoading, authUser, employee, navigate]);
 
@@ -96,40 +118,34 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   useEffect(() => {
     const allowed = employee?.roleDef?.allowedModules;
     if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(activeTab)) {
-      setActiveTab('dashboard');
+      navigate('/portal/dashboard', { replace: true });
       setActiveSubCard(null);
     }
-  }, [employee?.roleDef?.allowedModules, activeTab]);
+  }, [employee?.roleDef?.allowedModules, activeTab, navigate]);
 
   const handleSelectSidebarTab = (tabId) => {
-    if (tabId === 'announcements') {
-      setActiveTab('announcements_news');
-      setActiveSubCard({
-        key: 'ann_manage',
-        title: 'Manage Announcements',
-        props: { moduleType: 'announcements', initialOpenCreate: false },
-      });
-      return;
-    }
-    if (tabId === 'news') {
-      setActiveTab('announcements_news');
-      setActiveSubCard({
-        key: 'news_manage',
-        title: 'Manage News Articles',
-        props: { moduleType: 'news', initialOpenCreate: false },
-      });
-      return;
-    }
-    setActiveTab(tabId);
+    const normalizedTab = ['announcements_news', 'announcements', 'news'].includes(tabId)
+      ? 'notifications'
+      : tabId;
+    const targetRoute = EMPLOYEE_TAB_TO_ROUTE[normalizedTab] || '/portal/dashboard';
+    setActiveTab(normalizedTab);
     setActiveSubCard(null);
+    navigate(targetRoute);
   };
 
   useEffect(() => {
-    if (!employee?.roleDef) return;
-    fetchRoleDashboardSummary()
-      .then((res) => setNotificationCount((res?.notifications || []).length))
-      .catch(() => null);
-  }, [employee?.roleDef, activeTab]);
+    const viewKey = `${activeTab}::${activeSubCard?.key || ''}`;
+    if (prevViewKeyRef.current !== viewKey) {
+      prevViewKeyRef.current = viewKey;
+      setSectionTransitioning(true);
+      if (mainScrollRef.current) {
+        mainScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      const timer = setTimeout(() => setSectionTransitioning(false), 230);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [activeTab, activeSubCard?.key]);
 
   // Surface OAuth callback status message from URL params
   useEffect(() => {
@@ -246,15 +262,22 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
   const handleSignOut = async () => {
     await signOut();
-    navigate('/employee/login', { replace: true });
+    navigate('/portal/login', { replace: true });
   };
 
   if (authLoading || !authUser || !employee?.roleDef) {
+    if (profileError && !authLoading) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-6">
+          <div className="max-w-md rounded-2xl border border-red-200 bg-white px-6 py-5 text-center text-sm font-medium text-red-700 shadow-2xs">
+            {profileError}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-6">
-        <div className="rounded-2xl border border-[#E2E8F0] bg-white px-6 py-5 text-sm font-medium text-[#475569] shadow-2xs">
-          {profileError || 'Loading Employee Portal session...'}
-        </div>
+        <Loading fullScreen label="Loading Employee Portal session..." />
       </div>
     );
   }
@@ -273,7 +296,6 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
           employee={employee}
           activeTab={activeTab}
           onSelectTab={handleSelectSidebarTab}
-          notificationCount={notificationCount}
           collapsed={sidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapsed}
           mobileOpen={sidebarMobileOpen}
@@ -284,14 +306,14 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
           <div className="mx-auto w-full max-w-7xl space-y-6">
             {actionAlert && (
               <div
-                className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium ${
+                className={`vms-toast-enter flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium ${
                   actionAlert.type === 'success'
                     ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
                     : 'border-red-200 bg-red-50 text-red-700'
                 }`}
               >
                 {actionAlert.type === 'success' ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 vms-check-pop" />
                 ) : (
                   <AlertCircle className="h-4 w-4 shrink-0" />
                 )}
@@ -299,159 +321,208 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
               </div>
             )}
 
-            {activeTab === 'dashboard' && (
-              <RoleDashboardView employee={employee} onNavigateTab={handleSelectSidebarTab} />
-            )}
-
-            {activeTab === 'notifications' && (
-              <PortalNotificationsPanel onNavigateTab={handleSelectSidebarTab} />
-            )}
-
-            {(() => {
-              if (activeTab === 'dashboard' || activeTab === 'notifications') return null;
-
-              const hubConfig = getSectionHubConfig(activeTab, employee);
-              if (hubConfig && !activeSubCard) {
-                return (
-                  <SectionSubMenuHub
-                    title={hubConfig.title}
-                    subtitle={hubConfig.subtitle}
-                    icon={hubConfig.icon}
-                    cards={hubConfig.cards}
-                    onSelectCard={(card) => setActiveSubCard(card)}
-                  />
-                );
-              }
-
-              const backBar = hubConfig ? (
-                <SubMenuBackBar
-                  sectionTitle={hubConfig.title}
-                  activeCardTitle={activeSubCard?.title}
-                  onBack={() => setActiveSubCard(null)}
-                />
-              ) : null;
-
-              const subProps = activeSubCard?.props || {};
-
-              return (
-                <div className="space-y-4">
-                  {backBar}
-
-                  {activeTab === 'web_management' && (
-                    <WebManagementPanel
-                      key={activeSubCard?.key || 'wm'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'certificates' && (
-                    <CertificateManagementPanel
-                      key={activeSubCard?.key || 'cert'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'verification' && (
-                    <VerificationQueuePanel
-                      key={activeSubCard?.key || 'ver'}
-                      employee={employee}
-                      onNavigateTab={handleSelectSidebarTab}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'mapping' && (
-                    <LocationMappingPanel
-                      key={activeSubCard?.key || 'map'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'modules' && (
-                    <CentralModulesPanel
-                      key={activeSubCard?.key || 'mod'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'files' && (
-                    <div className="space-y-6">
-                      <DriveConnectionBanner
-                        status={driveStatus}
-                        loading={statusLoading}
-                        oauthMessage={oauthMessage}
-                        canManageOAuth={Boolean(employee?.roleDef?.canManageOAuth)}
-                        onRefresh={loadDriveStatus}
-                        onConnectOAuth={handleConnectOAuth}
-                        connectingOAuth={connectingOAuth}
-                      />
-
-                      <DriveUploadPanel
-                        employee={employee}
-                        driveConnected={Boolean(driveStatus?.connected)}
-                        onUploadSuccess={() => {
-                          loadFiles();
-                        }}
-                      />
-
-                      <DriveFileList
-                        files={files}
-                        loading={filesLoading}
-                        employee={employee}
-                        filters={filters}
-                        onFiltersChange={setFilters}
-                        onRefresh={loadFiles}
-                        onViewFile={setDetailFile}
-                        onReplaceFile={setReplaceFile}
-                        onWorkflowAction={handleWorkflowAction}
-                        onDeleteFile={handleDeleteFile}
-                        busyFileId={busyFileId}
-                      />
+            {employee?.role === 'super_admin' &&
+              !statusLoading &&
+              driveStatus &&
+              !driveStatus.connected &&
+              activeTab !== 'files' && (
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3.5 text-amber-950 shadow-xs sm:flex-row sm:items-center">
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                    <div className="text-xs leading-relaxed">
+                      <p className="font-bold text-amber-950">
+                        Site Google Drive Session Needs Reconnection
+                        {driveStatus.error ? ` (${driveStatus.error})` : ''}
+                      </p>
+                      <p className="mt-0.5 text-amber-900">
+                        Existing Drive photos & PDFs cannot load until Google Drive OAuth is
+                        reconnected once by Super Admin. Publish the OAuth consent screen &ldquo;In
+                        Production&rdquo; in Google Cloud Console to prevent 7-day token expiry.
+                      </p>
                     </div>
-                  )}
-
-                  {(activeTab === 'announcements_news' ||
-                    ['announcements', 'news', 'events'].includes(activeTab)) && (
-                    <EditorialManagementPanel
-                      key={`${activeTab}_${activeSubCard?.key || 'ed'}`}
-                      moduleType={subProps.moduleType || (activeTab === 'announcements_news' ? 'announcements' : activeTab)}
-                      employee={employee}
-                      driveConnected={Boolean(driveStatus?.connected)}
-                      initialStatusFilter={subProps.initialStatusFilter || 'All'}
-                      initialOpenCreate={Boolean(subProps.initialOpenCreate)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleConnectOAuth}
+                    disabled={connectingOAuth}
+                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#14532D] disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${connectingOAuth ? 'animate-spin' : ''}`}
                     />
-                  )}
-
-                  {activeTab === 'admin' && (
-                    <AdministrationPanel
-                      key={activeSubCard?.key || 'adm'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {(activeTab === 'employees' || activeTab === 'transfers') && (
-                    <EmployeeTransferPanel employee={employee} onSelfUpdated={reloadProfile} />
-                  )}
-
-                  {activeTab === 'reports' && (
-                    <ReportsExportPanel
-                      key={activeSubCard?.key || 'rep'}
-                      employee={employee}
-                      {...subProps}
-                    />
-                  )}
-
-                  {activeTab === 'profile' && (
-                    <EmployeeProfileSettings employee={employee} onProfileUpdated={reloadProfile} />
-                  )}
+                    {connectingOAuth ? 'Opening Google...' : 'Reconnect Google Drive'}
+                  </button>
                 </div>
-              );
-            })()}
+              )}
+
+            {sectionTransitioning ? (
+              <Loading fullScreen label="Loading Portal Section..." />
+            ) : (
+              <div key={`${activeTab}::${activeSubCard?.key || 'root'}`} className="vms-page-enter space-y-6">
+                {activeTab === 'dashboard' && (
+                  <RoleDashboardView employee={employee} />
+                )}
+
+                {(() => {
+                  if (activeTab === 'dashboard') return null;
+
+                  const resolvedTab = ['announcements_news', 'announcements', 'news'].includes(activeTab)
+                    ? 'notifications'
+                    : activeTab;
+                  const hubConfig = getSectionHubConfig(resolvedTab, employee);
+                  if (hubConfig && !activeSubCard) {
+                    return (
+                      <SectionSubMenuHub
+                        title={hubConfig.title}
+                        subtitle={hubConfig.subtitle}
+                        icon={hubConfig.icon}
+                        cards={hubConfig.cards}
+                        onSelectCard={(card) => setActiveSubCard(card)}
+                      />
+                    );
+                  }
+
+                  const backBar = hubConfig ? (
+                    <SubMenuBackBar
+                      sectionTitle={hubConfig.title}
+                      activeCardTitle={activeSubCard?.title}
+                      onBack={() => setActiveSubCard(null)}
+                    />
+                  ) : null;
+
+                  const subProps = activeSubCard?.props || {};
+
+                  return (
+                    <div className="space-y-4">
+                      {backBar}
+
+                      {activeTab === 'web_management' && (
+                        <WebManagementPanel
+                          key={activeSubCard?.key || 'wm'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'certificates' && (
+                        <CertificateManagementPanel
+                          key={activeSubCard?.key || 'cert'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'verification' && (
+                        <VerificationQueuePanel
+                          key={activeSubCard?.key || 'ver'}
+                          employee={employee}
+                          onNavigateTab={handleSelectSidebarTab}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'mapping' && (
+                        <LocationMappingPanel
+                          key={activeSubCard?.key || 'map'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'modules' && (
+                        <CentralModulesPanel
+                          key={activeSubCard?.key || 'mod'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'files' && (
+                        <div className="space-y-6">
+                          <DriveConnectionBanner
+                            status={driveStatus}
+                            loading={statusLoading}
+                            oauthMessage={oauthMessage}
+                            canManageOAuth={Boolean(employee?.roleDef?.canManageOAuth)}
+                            onRefresh={loadDriveStatus}
+                            onConnectOAuth={handleConnectOAuth}
+                            connectingOAuth={connectingOAuth}
+                          />
+
+                          <DriveUploadPanel
+                            employee={employee}
+                            driveConnected={Boolean(driveStatus?.connected)}
+                            onUploadSuccess={() => {
+                              loadFiles();
+                            }}
+                          />
+
+                          <DriveFileList
+                            files={files}
+                            loading={filesLoading}
+                            employee={employee}
+                            filters={filters}
+                            onFiltersChange={setFilters}
+                            onRefresh={loadFiles}
+                            onViewFile={setDetailFile}
+                            onReplaceFile={setReplaceFile}
+                            onWorkflowAction={handleWorkflowAction}
+                            onDeleteFile={handleDeleteFile}
+                            busyFileId={busyFileId}
+                          />
+                        </div>
+                      )}
+
+                      {['notifications', 'announcements_news', 'announcements', 'news', 'events'].includes(activeTab) && (
+                        <EditorialManagementPanel
+                          key={`${activeTab === 'events' ? 'events' : 'announcements'}_${activeSubCard?.key || 'ed'}`}
+                          moduleType={activeTab === 'events' ? 'events' : 'announcements'}
+                          employee={employee}
+                          driveConnected={Boolean(driveStatus?.connected)}
+                          initialStatusFilter={
+                            subProps.initialStatusFilter ||
+                            (activeTab === 'events' ? 'All' : 'published')
+                          }
+                          initialOpenCreate={Boolean(subProps.initialOpenCreate)}
+                        />
+                      )}
+
+                      {activeTab === 'admin' && (
+                        <AdministrationPanel
+                          key={activeSubCard?.key || 'adm'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'facilities' && (
+                        <FacilitiesManagementPanel
+                          key={activeSubCard?.key || 'fac'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {(activeTab === 'employees' || activeTab === 'transfers') && (
+                        <EmployeeTransferPanel employee={employee} onSelfUpdated={reloadProfile} />
+                      )}
+
+                      {activeTab === 'reports' && (
+                        <ReportsExportPanel
+                          key={activeSubCard?.key || 'rep'}
+                          employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'profile' && (
+                        <EmployeeProfileSettings employee={employee} onProfileUpdated={reloadProfile} />
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
           </div>
         </main>
       </div>

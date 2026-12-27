@@ -1,14 +1,18 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
-  BellRing,
+  Building2,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
+  ClipboardCheck,
   Database,
   FileBadge2,
   Globe,
   HardDrive,
   Landmark,
+  Layers,
   LayoutDashboard,
   Map as MapIcon,
   PanelLeftClose,
@@ -20,28 +24,52 @@ import {
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { formatShortEmployeeName } from './EmployeeHeader';
 
-export const EMPLOYEE_NAV_ITEMS = [
+export const EMPLOYEE_NAV_TREE = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { id: 'web_management', label: 'Web Management', icon: Globe },
-  { id: 'certificates', label: 'Certificates', icon: FileBadge2 },
-  { id: 'verification', label: 'Verifications & Approvals Queue', icon: CheckSquare },
-  { id: 'mapping', label: 'Location and Mapping', icon: MapIcon },
-  { id: 'announcements_news', label: 'Announcements and News', icon: BellRing },
-  { id: 'events', label: 'Events', icon: CalendarDays },
-  { id: 'admin', label: 'Administration Management', icon: Landmark },
-  { id: 'modules', label: 'Citizen and Village Data', icon: Database },
-  { id: 'employees', label: 'Employees and Transfers', icon: Users },
-  { id: 'reports', label: 'Reports and Export', icon: BarChart3 },
   { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'files', label: 'Data Storage & Files', icon: HardDrive },
+  {
+    id: 'services_approvals',
+    label: 'Services & Approvals',
+    icon: ClipboardCheck,
+    children: [
+      { id: 'certificates', label: 'Certificates', icon: FileBadge2 },
+      { id: 'verification', label: 'Verifications & Approvals', icon: CheckSquare },
+    ],
+  },
+  {
+    id: 'administration_staff',
+    label: 'Administration & Staff',
+    icon: Landmark,
+    children: [
+      { id: 'admin', label: 'Administration Management', icon: Landmark },
+      { id: 'employees', label: 'Staff Management', icon: Users },
+      { id: 'mapping', label: 'Location & Mapping', icon: MapIcon },
+    ],
+  },
+  {
+    id: 'public_portal_content',
+    label: 'Public Portal Content',
+    icon: Layers,
+    children: [
+      { id: 'web_management', label: 'Web Management', icon: Globe },
+      { id: 'events', label: 'Events', icon: CalendarDays },
+      { id: 'facilities', label: 'Facilities', icon: Building2 },
+      { id: 'modules', label: 'Village Data & Schemes', icon: Database },
+    ],
+  },
+  { id: 'reports', label: 'Reports & Export', icon: BarChart3 },
+  { id: 'files', label: 'Google Drive Storage', icon: HardDrive, superAdminOnly: true },
   { id: 'profile', label: 'Profile Settings', icon: UserCog },
 ];
+
+export const EMPLOYEE_NAV_ITEMS = EMPLOYEE_NAV_TREE.flatMap((entry) =>
+  entry.children ? entry.children : [entry]
+);
 
 export function EmployeeSidebar({
   employee,
   activeTab,
   onSelectTab,
-  notificationCount = 0,
   collapsed = false,
   onToggleCollapse,
   mobileOpen = false,
@@ -53,10 +81,51 @@ export function EmployeeSidebar({
       : EMPLOYEE_NAV_ITEMS.map((i) => i.id)
   );
 
-  // Backwards compatibility mapping if old `transfers` key is used
-  const normalizedActive = activeTab === 'transfers' ? 'employees' : activeTab;
+  // Backwards compatibility mapping if old `transfers` or `announcements*` keys are used
+  const normalizedActive =
+    activeTab === 'transfers'
+      ? 'employees'
+      : ['announcements_news', 'announcements', 'news'].includes(activeTab)
+        ? 'notifications'
+        : activeTab;
 
-  const visibleItems = EMPLOYEE_NAV_ITEMS.filter((item) => allowedSet.has(item.id));
+  const isSuperAdmin = employee?.role === 'super_admin';
+
+  const visibleTree = useMemo(() => {
+    const canViewLeaf = (item) =>
+      allowedSet.has(item.id) && (!item.superAdminOnly || isSuperAdmin);
+
+    return EMPLOYEE_NAV_TREE.map((entry) => {
+      if (!entry.children) {
+        return canViewLeaf(entry) ? entry : null;
+      }
+      const permittedChildren = entry.children.filter(canViewLeaf);
+      if (permittedChildren.length === 0) return null;
+      return { ...entry, children: permittedChildren };
+    }).filter(Boolean);
+  }, [allowedSet, isSuperAdmin]);
+
+  const activeParentGroupId = useMemo(() => {
+    const match = visibleTree.find(
+      (entry) => entry.children && entry.children.some((c) => c.id === normalizedActive)
+    );
+    return match?.id || null;
+  }, [visibleTree, normalizedActive]);
+
+  const [openGroups, setOpenGroups] = useState(() =>
+    activeParentGroupId ? { [activeParentGroupId]: true } : {}
+  );
+
+  useEffect(() => {
+    if (activeParentGroupId) {
+      setOpenGroups((prev) => ({ ...prev, [activeParentGroupId]: true }));
+    }
+  }, [activeParentGroupId]);
+
+  const toggleGroup = (groupId) => {
+    setOpenGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
   const fullName = String(employee?.displayName || '').trim() || formatShortEmployeeName(employee?.displayName, employee?.email);
 
   const renderProfileCard = (isMini) => {
@@ -113,55 +182,116 @@ export function EmployeeSidebar({
     );
   };
 
-  const renderNavItems = (isMini) => (
-    <div className="space-y-1">
-      {visibleItems.map((item) => {
-        const IconComp = item.icon;
-        const isActive = normalizedActive === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            title={isMini ? item.label : undefined}
-            aria-label={item.label}
-            onClick={() => {
-              onSelectTab(item.id);
-              onCloseMobile?.();
-            }}
-            className={`relative flex w-full items-center rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              isMini ? 'justify-center p-2.5' : 'justify-between gap-2.5 px-3 py-2.5 text-left'
-            } ${
-              isActive
-                ? 'bg-[#166534] text-white shadow-2xs'
-                : 'text-[#334155] hover:bg-emerald-50/70 hover:text-[#166534]'
-            }`}
-          >
-            <span className={`flex items-center ${isMini ? 'justify-center' : 'gap-2.5 min-w-0'}`}>
-              <IconComp className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-              {!isMini && <span className="truncate">{item.label}</span>}
-            </span>
+  const renderLeafButton = (item, { isMini = false, isNested = false } = {}) => {
+    const IconComp = item.icon;
+    const isActive = normalizedActive === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        title={isMini ? item.label : undefined}
+        aria-label={item.label}
+        onClick={() => {
+          onSelectTab(item.id);
+          onCloseMobile?.();
+        }}
+        className={`relative flex w-full items-center rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+          isMini
+            ? 'justify-center p-2.5'
+            : isNested
+              ? 'justify-between gap-2 px-2.5 py-2 text-left'
+              : 'justify-between gap-2.5 px-3 py-2.5 text-left'
+        } ${
+          isActive
+            ? 'bg-[#166534] text-white shadow-2xs'
+            : 'text-[#334155] hover:bg-emerald-50/70 hover:text-[#166534]'
+        }`}
+      >
+        <span className={`flex items-center ${isMini ? 'justify-center' : 'gap-2.5 min-w-0'}`}>
+          <IconComp
+            className={`${isNested && !isMini ? 'h-4 w-4' : 'h-4.5 w-4.5'} shrink-0`}
+            aria-hidden="true"
+          />
+          {!isMini && <span className="truncate">{item.label}</span>}
+        </span>
+      </button>
+    );
+  };
 
-            {item.id === 'notifications' && notificationCount > 0 && (
-              isMini ? (
-                <span
-                  className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#F59E0B] ring-2 ring-white"
-                  aria-label={`${notificationCount} notifications`}
-                />
-              ) : (
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                    isActive ? 'bg-white text-[#166534]' : 'bg-[#F59E0B] text-white'
-                  }`}
-                >
-                  {notificationCount > 99 ? '99+' : notificationCount}
+  const renderNavItems = (isMini) => {
+    if (isMini) {
+      return (
+        <div className="space-y-1.5">
+          {visibleTree.map((entry, idx) => {
+            if (!entry.children) {
+              return renderLeafButton(entry, { isMini: true });
+            }
+            return (
+              <div
+                key={entry.id}
+                className={idx > 0 ? 'space-y-1 border-t border-[#F1F5F9] pt-1.5' : 'space-y-1'}
+              >
+                {entry.children.map((child) => renderLeafButton(child, { isMini: true }))}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-1">
+        {visibleTree.map((entry) => {
+          if (!entry.children) {
+            return renderLeafButton(entry, { isMini: false });
+          }
+
+          const GroupIcon = entry.icon;
+          const isOpen = Boolean(openGroups[entry.id]);
+          const hasActiveChild = entry.children.some((c) => c.id === normalizedActive);
+
+          return (
+            <div key={entry.id} className="space-y-1">
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => toggleGroup(entry.id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition-colors cursor-pointer ${
+                  hasActiveChild
+                    ? 'bg-emerald-50 text-[#14532D] ring-1 ring-emerald-200/80'
+                    : 'text-[#1E293B] hover:bg-emerald-50/60 hover:text-[#166534]'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <GroupIcon
+                    className={`h-4.5 w-4.5 shrink-0 ${
+                      hasActiveChild ? 'text-[#166534]' : 'text-[#475569]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{entry.label}</span>
                 </span>
-              )
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-[#64748B] transition-transform duration-200 ${
+                    isOpen ? 'rotate-180 text-[#166534]' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {isOpen && (
+                <div className="ml-4 space-y-0.5 border-l-2 border-[#166534]/20 pl-2.5">
+                  {entry.children.map((child) =>
+                    renderLeafButton(child, { isMini: false, isNested: true })
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
 
   return (
     <>

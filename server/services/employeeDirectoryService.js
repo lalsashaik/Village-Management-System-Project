@@ -9,6 +9,100 @@ export function isValidNineDigitId(value) {
   return /^\d{9}$/.test(String(value || '').trim());
 }
 
+export function isPanchayatDepartment(department) {
+  return /\bpanchayat\b/i.test(String(department || '').trim());
+}
+
+function toLegacySlug(str) {
+  return String(str || '').trim().replace(/[.#$\s[\]]/g, '-');
+}
+
+function pickValidAddress(...candidates) {
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim();
+    if (clean && !/^update\s*soon$/i.test(clean) && !/^n\/?a$/i.test(clean)) {
+      return clean;
+    }
+  }
+  return '';
+}
+
+/**
+ * Resolves the official Village Panchayat office address from RTDB (`webManagement` overview,
+ * `aboutPanchayatProfile`, `panchayatProfiles`, `locations/panchayats`, or legacy `homepage-data`).
+ */
+export async function resolvePanchayatOfficeAddress(
+  db,
+  { districtId = null, mandalId = null, villageId = null, panchayatId = null } = {}
+) {
+  const rawVillage = villageId || panchayatId;
+  if (!db || !rawVillage) return '';
+
+  let vid = String(rawVillage).trim();
+  let did = districtId ? String(districtId).trim() : '';
+  let mid = mandalId ? String(mandalId).trim() : '';
+
+  try {
+    const h = await resolveFirebaseLocationHierarchy({
+      scopeLevel: 'village',
+      districtId: did,
+      mandalId: mid,
+      villageId: vid,
+    });
+    if (h?.villageId) vid = h.villageId;
+    if (h?.districtId) did = h.districtId;
+    if (h?.mandalId) mid = h.mandalId;
+  } catch {
+    // Fallback to raw IDs
+  }
+
+  const candidateIds = Array.from(
+    new Set([vid, vid.toLowerCase(), String(rawVillage).trim(), String(rawVillage).trim().toLowerCase()].filter(Boolean))
+  );
+  const primaryId = candidateIds[0];
+
+  const [ovSnap, aboutSnap, profSnap, locSnap, legSnap] = await Promise.all([
+    db.ref(`vms/webManagement/villages/${primaryId}/homepage/overview/officeAddress`).get().catch(() => null),
+    db.ref(`vms/webManagement/villages/${primaryId}/aboutPanchayatProfile/officeDetails/officeAddress`).get().catch(() => null),
+    db.ref(`vms/panchayatProfiles/${primaryId}/address`).get().catch(() => null),
+    db.ref(`locations/panchayats/${primaryId}`).get().catch(() => null),
+    did && mid
+      ? db.ref(`homepage-data/${toLegacySlug(did)}/${toLegacySlug(mid)}/${toLegacySlug(primaryId)}/contact-us`).get().catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const locVal = locSnap?.exists() ? locSnap.val() : {};
+  const legVal = legSnap?.exists() ? legSnap.val() : {};
+
+  let resolved = pickValidAddress(
+    ovSnap?.exists() ? ovSnap.val() : '',
+    aboutSnap?.exists() ? aboutSnap.val() : '',
+    profSnap?.exists() ? profSnap.val() : '',
+    locVal?.officeAddress,
+    locVal?.address,
+    legVal?.physicalAddress
+  );
+
+  // Also check alternative casing keys if normalized lowercase ID differs from raw ID
+  if (!resolved && candidateIds.length > 1) {
+    for (const altId of candidateIds.slice(1)) {
+      const [altOv, altAbout, altProf] = await Promise.all([
+        db.ref(`vms/webManagement/villages/${altId}/homepage/overview/officeAddress`).get().catch(() => null),
+        db.ref(`vms/webManagement/villages/${altId}/aboutPanchayatProfile/officeDetails/officeAddress`).get().catch(() => null),
+        db.ref(`vms/panchayatProfiles/${altId}/address`).get().catch(() => null),
+      ]);
+      resolved = pickValidAddress(
+        altOv?.exists() ? altOv.val() : '',
+        altAbout?.exists() ? altAbout.val() : '',
+        altProf?.exists() ? altProf.val() : ''
+      );
+      if (resolved) break;
+    }
+  }
+
+  return resolved;
+}
+
 /**
  * Resolves a 9-digit Employee User ID (e.g. 260150000) or official email to the active account's
  * sign-in email for Firebase Auth `signInWithEmailAndPassword` / `sendPasswordResetEmail`.
@@ -521,6 +615,18 @@ export async function assignEmployeeToNewOfficeByNumber({
     timestamp: now,
   });
 
+  const nextVillageId = nextRoleDef.scopeLevel === 'village' ? resolvedLocation.villageId : null;
+  const resolvedOfficeAddress =
+    isPanchayatDepartment(nextDept) && nextVillageId
+      ? await resolvePanchayatOfficeAddress(db, {
+          districtId: nextRoleDef.scopeLevel === 'state' ? null : resolvedLocation.districtId,
+          mandalId: ['mandal', 'village'].includes(nextRoleDef.scopeLevel)
+            ? resolvedLocation.mandalId
+            : null,
+          villageId: nextVillageId,
+        })
+      : raw.officeAddress || '';
+
   const nextProfile = {
     ...raw,
     employeeId: target.employeeId,
@@ -531,8 +637,9 @@ export async function assignEmployeeToNewOfficeByNumber({
     mandalId: ['mandal', 'village'].includes(nextRoleDef.scopeLevel)
       ? resolvedLocation.mandalId
       : null,
-    villageId: nextRoleDef.scopeLevel === 'village' ? resolvedLocation.villageId : null,
+    villageId: nextVillageId,
     panchayatId: nextRoleDef.scopeLevel === 'village' ? resolvedLocation.panchayatId : null,
+    officeAddress: resolvedOfficeAddress || raw.officeAddress || '',
     officeStatus: 'posted',
     status: 'active',
     relievedFrom: null,
@@ -671,6 +778,19 @@ export async function assignNewEmployeeByAdmin({
     : generateNineDigitEmployeeId(resolvedLoc, numbersMap);
 
   const now = new Date().toISOString();
+  const resolvedDept = String(department || 'General').trim();
+  const createdVillageId = targetRoleDef.scopeLevel === 'village' ? resolvedLoc.villageId : null;
+  const createdOfficeAddress =
+    isPanchayatDepartment(resolvedDept) && createdVillageId
+      ? await resolvePanchayatOfficeAddress(db, {
+          districtId: targetRoleDef.scopeLevel === 'state' ? null : resolvedLoc.districtId,
+          mandalId: ['mandal', 'village'].includes(targetRoleDef.scopeLevel)
+            ? resolvedLoc.mandalId
+            : null,
+          villageId: createdVillageId,
+        })
+      : existingProfile.officeAddress || '';
+
   const nextProfile = {
     ...existingProfile,
     uid: userRecord.uid,
@@ -682,11 +802,12 @@ export async function assignNewEmployeeByAdmin({
     designation: String(designation || '').trim() || existingProfile.designation || targetRoleDef.label,
     role: targetRoleDef.key,
     roleLabel: targetRoleDef.label,
-    department: String(department || 'General').trim(),
+    department: resolvedDept,
     districtId: targetRoleDef.scopeLevel === 'state' ? null : resolvedLoc.districtId,
     mandalId: ['mandal', 'village'].includes(targetRoleDef.scopeLevel) ? resolvedLoc.mandalId : null,
-    villageId: targetRoleDef.scopeLevel === 'village' ? resolvedLoc.villageId : null,
+    villageId: createdVillageId,
     panchayatId: targetRoleDef.scopeLevel === 'village' ? resolvedLoc.panchayatId : null,
+    officeAddress: createdOfficeAddress,
     officeStatus: 'posted',
     status: 'active',
     createdAt: existingProfile.createdAt || now,
@@ -810,6 +931,25 @@ export async function updateEmployeeAccount({ targetUid, updates = {}, actorEmpl
 
   const ensured = await ensureEmployeeNineDigitId(db, targetUid, existing, nextRoleDef);
   const now = new Date().toISOString();
+  const updatedDept =
+    updates.department !== undefined ? String(updates.department).trim() : existing.department || 'General';
+  const updatedVillageId = nextRoleDef.scopeLevel === 'village' ? resolvedLoc.villageId : null;
+  const updatedDistrictId = nextRoleDef.scopeLevel === 'state' ? null : resolvedLoc.districtId;
+  const updatedMandalId = ['mandal', 'village'].includes(nextRoleDef.scopeLevel) ? resolvedLoc.mandalId : null;
+  let updatedOfficeAddress =
+    updates.officeAddress !== undefined ? String(updates.officeAddress).trim() : existing.officeAddress || '';
+
+  if (isPanchayatDepartment(updatedDept) && updatedVillageId) {
+    const panchayatAddr = await resolvePanchayatOfficeAddress(db, {
+      districtId: updatedDistrictId,
+      mandalId: updatedMandalId,
+      villageId: updatedVillageId,
+    });
+    if (panchayatAddr && (updates.officeAddress === undefined || !updatedOfficeAddress)) {
+      updatedOfficeAddress = panchayatAddr;
+    }
+  }
+
   const nextProfile = {
     ...existing,
     employeeId: ensured.employeeId,
@@ -821,12 +961,12 @@ export async function updateEmployeeAccount({ targetUid, updates = {}, actorEmpl
       updates.designation !== undefined ? String(updates.designation).trim() : existing.designation || nextRoleDef.label,
     role: nextRoleDef.key,
     roleLabel: nextRoleDef.label,
-    department:
-      updates.department !== undefined ? String(updates.department).trim() : existing.department || 'General',
-    districtId: nextRoleDef.scopeLevel === 'state' ? null : resolvedLoc.districtId,
-    mandalId: ['mandal', 'village'].includes(nextRoleDef.scopeLevel) ? resolvedLoc.mandalId : null,
-    villageId: nextRoleDef.scopeLevel === 'village' ? resolvedLoc.villageId : null,
+    department: updatedDept,
+    districtId: updatedDistrictId,
+    mandalId: updatedMandalId,
+    villageId: updatedVillageId,
     panchayatId: nextRoleDef.scopeLevel === 'village' ? resolvedLoc.panchayatId : null,
+    officeAddress: updatedOfficeAddress,
     updatedAt: now,
   };
 

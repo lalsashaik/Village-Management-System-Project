@@ -82,7 +82,7 @@ function buildPublicMediaUrl(fileId) {
   return `${prefix}/api/drive/public/media/${encodeURIComponent(fileId)}`;
 }
 
-function validateEditorialPayload(body, cfg) {
+function validateEditorialPayload(body, cfg, { imageFiles = [], documentFiles = [] } = {}) {
   const title = String(body.title || '').trim();
   const description = String(body.description || '').trim();
   const category = String(body.category || '').trim();
@@ -90,11 +90,49 @@ function validateEditorialPayload(body, cfg) {
   if (title.length < 3 || title.length > 200) {
     throw new Error('Title must be between 3 and 200 characters.');
   }
-  if (description.length < 10 || description.length > 5000) {
+  if (cfg.key === 'announcement') {
+    if (description.length > 5000) {
+      throw new Error('Description must not exceed 5000 characters.');
+    }
+  } else if (description.length < 10 || description.length > 5000) {
     throw new Error('Description must be between 10 and 5000 characters.');
   }
   if (!cfg.allowedCategories.includes(category)) {
     throw new Error(`Invalid category "${category}".`);
+  }
+
+  const externalUrl = String(body.externalUrl || '').trim();
+  const externalLinkLabel = String(body.externalLinkLabel || '').trim().slice(0, 120);
+  if (externalUrl) {
+    let parsedUrl;
+    try {
+      parsedUrl = new URL(externalUrl);
+    } catch {
+      throw new Error('Please enter a valid http:// or https:// link URL.');
+    }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      throw new Error('Notification links must start with http:// or https://.');
+    }
+  }
+
+  if (cfg.key === 'announcement') {
+    if (imageFiles.length > 0) {
+      throw new Error(
+        'Images are not permitted on notifications. Attach a PDF document (PDF only) or an external link only.'
+      );
+    }
+    for (const f of documentFiles) {
+      const mime = String(f.mimetype || '').toLowerCase();
+      const name = String(f.originalname || '').toLowerCase();
+      if (mime !== 'application/pdf' && !name.endsWith('.pdf')) {
+        throw new Error(
+          `"${f.originalname || 'File'}" is not a PDF. Notifications only allow PDF files or a link.`
+        );
+      }
+    }
+    if (externalUrl && documentFiles.length > 0) {
+      throw new Error('Attach either a PDF document OR an external link only, not both.');
+    }
   }
 
   const publishedAt = body.publishedAt ? new Date(body.publishedAt) : null;
@@ -114,10 +152,17 @@ function validateEditorialPayload(body, cfg) {
     throw new Error('Invalid event date format.');
   }
 
+  const requestedAttachType = String(body.attachmentType || '').trim().toLowerCase();
+
   return {
     title,
     description,
     category,
+    externalUrl: externalUrl || null,
+    externalLinkLabel: externalLinkLabel || null,
+    requestedAttachType: ['none', 'pdf', 'link'].includes(requestedAttachType)
+      ? requestedAttachType
+      : null,
     department: String(body.department || 'General').trim() || 'General',
     issuingAuthority: String(body.issuingAuthority || '').trim() || null,
     organizingAuthority: String(body.organizingAuthority || body.issuingAuthority || '').trim() || null,
@@ -280,7 +325,7 @@ export async function createEditorialRecord({
   const { db, configured, error } = getFirebaseAdmin();
   if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
 
-  const parsed = validateEditorialPayload(body, cfg);
+  const parsed = validateEditorialPayload(body, cfg, { imageFiles, documentFiles });
   const { districtId, mandalId, villageId, constituencyId, existingFolderId } = body;
 
   const authCheck = authorizeEmployeeTarget(employee, {
@@ -406,6 +451,10 @@ export async function createEditorialRecord({
     scopeLevel: parsed.scopeLevel,
     publishedAt: publishDirectly ? parsed.publishedAt || now : parsed.publishedAt,
     expiryAt: parsed.expiryAt,
+    attachmentType:
+      uploadedDocs.length > 0 ? 'pdf' : parsed.externalUrl ? 'link' : 'none',
+    externalUrl: uploadedDocs.length > 0 ? null : parsed.externalUrl,
+    externalLinkLabel: uploadedDocs.length > 0 ? null : parsed.externalLinkLabel,
     attachments: {
       images: uploadedImages,
       documents: uploadedDocs,
@@ -559,6 +608,14 @@ export async function updateEditorialRecord({
     employee
   );
 
+  if (cfg.key === 'announcement' && !['secretary', 'super_admin'].includes(employee?.role)) {
+    const err = new Error(
+      'Only Panchayat Secretary and Super Admin have permission to edit published notifications.'
+    );
+    err.statusCode = 403;
+    throw err;
+  }
+
   const canEdit =
     roleDef.canReplaceAny ||
     (roleDef.canReplaceDraft &&
@@ -569,7 +626,7 @@ export async function updateEditorialRecord({
     throw err;
   }
 
-  const parsed = validateEditorialPayload(body, cfg);
+  const parsed = validateEditorialPayload(body, cfg, { imageFiles, documentFiles });
   const locationInfo = {
     districtId: record.districtId,
     districtName: record.districtName,
@@ -611,12 +668,32 @@ export async function updateEditorialRecord({
     publicationStatus: nextStatus,
   });
 
+  let existingDocs = [...(record.attachments?.documents || [])];
+  if (cfg.key === 'announcement' && ['none', 'link'].includes(parsed.requestedAttachType || '')) {
+    for (const oldDoc of existingDocs) {
+      if (oldDoc?.driveFileId) await deleteFileFromDrive(oldDoc.driveFileId).catch(() => null);
+      if (oldDoc?.fileId) await db.ref(`driveFiles/${oldDoc.fileId}`).remove().catch(() => null);
+    }
+    existingDocs = [];
+  }
+
   const images = [...(record.attachments?.images || []), ...newImages];
-  const documents = [...(record.attachments?.documents || []), ...newDocs];
+  const documents = [...existingDocs, ...newDocs];
   const driveFileIds = [
     ...images.map((i) => i.driveFileId),
     ...documents.map((d) => d.driveFileId),
   ];
+
+  const finalAttachmentType =
+    cfg.key === 'announcement'
+      ? parsed.requestedAttachType === 'none'
+        ? 'none'
+        : documents.length > 0 && parsed.requestedAttachType !== 'link'
+          ? 'pdf'
+          : parsed.externalUrl
+            ? 'link'
+            : 'none'
+      : record.attachmentType || null;
 
   const updated = {
     ...record,
@@ -634,6 +711,9 @@ export async function updateEditorialRecord({
     publishedAt: publishDirectly ? parsed.publishedAt || record.publishedAt || nowEdit : parsed.publishedAt,
     expiryAt: parsed.expiryAt,
     scopeLevel: parsed.scopeLevel,
+    attachmentType: finalAttachmentType,
+    externalUrl: finalAttachmentType === 'link' ? parsed.externalUrl : null,
+    externalLinkLabel: finalAttachmentType === 'link' ? parsed.externalLinkLabel : null,
     attachments: { images, documents },
     driveFileIds,
     updatedBy: employee.uid,
@@ -676,6 +756,22 @@ export async function replaceEditorialAttachment({
     recordId,
     employee
   );
+
+  if (cfg.key === 'announcement' && !['secretary', 'super_admin'].includes(employee?.role)) {
+    const err = new Error('Only Panchayat Secretary and Super Admin can edit notifications.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (cfg.key === 'announcement') {
+    const mime = String(file?.mimetype || '').toLowerCase();
+    const fname = String(file?.originalname || '').toLowerCase();
+    if (mime !== 'application/pdf' && !fname.endsWith('.pdf')) {
+      const err = new Error('Notifications only allow PDF attachments.');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
 
   const canReplace =
     roleDef.canReplaceAny ||
@@ -782,6 +878,11 @@ export async function removeEditorialAttachment({ moduleType, recordId, fileId, 
     recordId,
     employee
   );
+  if (cfg.key === 'announcement' && !['secretary', 'super_admin'].includes(employee?.role)) {
+    const err = new Error('Only Panchayat Secretary and Super Admin can edit notifications.');
+    err.statusCode = 403;
+    throw err;
+  }
   const canEdit =
     roleDef.canDeleteAny ||
     (roleDef.canDeleteDraft &&
@@ -950,6 +1051,11 @@ export async function transitionEditorialWorkflow({
     next.rejectionRemarks = reason;
     details = `Rejected "${record.title}": ${reason}`;
   } else if (action === 'archive') {
+    if (cfg.key === 'announcement' && !['secretary', 'super_admin'].includes(employee?.role)) {
+      const err = new Error('Only Panchayat Secretary and Super Admin can archive notifications.');
+      err.statusCode = 403;
+      throw err;
+    }
     if (!roleDef.canPublish) {
       const err = new Error(`Role "${roleDef.label}" cannot archive records.`);
       err.statusCode = 403;
@@ -989,6 +1095,13 @@ export async function deleteEditorialRecord({ moduleType, recordId, employee }) 
     recordId,
     employee
   );
+  if (cfg.key === 'announcement' && !['secretary', 'super_admin'].includes(employee?.role)) {
+    const err = new Error(
+      'Only Panchayat Secretary and Super Admin have permission to delete notifications.'
+    );
+    err.statusCode = 403;
+    throw err;
+  }
   const canDelete =
     roleDef.canDeleteAny ||
     (roleDef.canDeleteDraft &&

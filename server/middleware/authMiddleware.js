@@ -1,7 +1,11 @@
 import { getFirebaseAdmin } from '../config/firebaseAdmin.js';
 import { signEmployeeMediaUrl } from '../config/mediaSigning.js';
 import { getRoleDefinition, normalizeRoleKey } from '../config/roles.js';
-import { ensureEmployeeNineDigitId } from '../services/employeeDirectoryService.js';
+import {
+  ensureEmployeeNineDigitId,
+  isPanchayatDepartment,
+  resolvePanchayatOfficeAddress,
+} from '../services/employeeDirectoryService.js';
 
 /**
  * Verifies the caller's Firebase ID token using Firebase Admin SDK and resolves
@@ -56,6 +60,31 @@ export async function requireAuthenticatedEmployee(req, res, next) {
       db.ref(`employees/${decoded.uid}`).update({ lastLoginAt: nowIso }).catch(() => null);
     }
 
+    const resolvedDepartment = profile?.department || decoded.department || null;
+    const resolvedDistrictId = profile?.districtId || decoded.districtId || null;
+    const resolvedMandalId = profile?.mandalId || decoded.mandalId || null;
+    const resolvedVillageId =
+      profile?.villageId || profile?.panchayatId || decoded.villageId || null;
+    const resolvedPanchayatId =
+      profile?.panchayatId || profile?.villageId || decoded.panchayatId || null;
+
+    let resolvedOfficeAddress = profile?.officeAddress || '';
+    if (
+      req.path === '/employee/me' &&
+      isPanchayatDepartment(resolvedDepartment) &&
+      (resolvedVillageId || resolvedPanchayatId)
+    ) {
+      const panchayatAddr = await resolvePanchayatOfficeAddress(db, {
+        districtId: resolvedDistrictId,
+        mandalId: resolvedMandalId,
+        villageId: resolvedVillageId,
+        panchayatId: resolvedPanchayatId,
+      }).catch(() => '');
+      if (panchayatAddr) {
+        resolvedOfficeAddress = panchayatAddr;
+      }
+    }
+
     req.employee = {
       uid: decoded.uid,
       employeeId: ensuredId.employeeId,
@@ -64,7 +93,7 @@ export async function requireAuthenticatedEmployee(req, res, next) {
       mobileNumber: profile?.mobileNumber || '',
       designation: profile?.designation || roleDef.label,
       gender: profile?.gender || '',
-      officeAddress: profile?.officeAddress || '',
+      officeAddress: resolvedOfficeAddress,
       photoUrl: signEmployeeMediaUrl(profile?.photoUrl || decoded.picture || null),
       role: roleDef.key,
       roleLabel: roleDef.label,
@@ -72,12 +101,12 @@ export async function requireAuthenticatedEmployee(req, res, next) {
       officeStatus: ensuredId.officeStatus || profile?.officeStatus || 'posted',
       transferHistory: ensuredId.transferHistory || [],
       relievedFrom: profile?.relievedFrom || null,
-      districtId: profile?.districtId || decoded.districtId || null,
-      mandalId: profile?.mandalId || decoded.mandalId || null,
-      villageId: profile?.villageId || profile?.panchayatId || decoded.villageId || null,
-      panchayatId: profile?.panchayatId || profile?.villageId || decoded.panchayatId || null,
+      districtId: resolvedDistrictId,
+      mandalId: resolvedMandalId,
+      villageId: resolvedVillageId,
+      panchayatId: resolvedPanchayatId,
       partId: profile?.partId || null,
-      department: profile?.department || decoded.department || null,
+      department: resolvedDepartment,
       createdAt: profile?.createdAt || null,
       lastLoginAt: profile?.lastLoginAt || nowIso,
       status,

@@ -1,7 +1,14 @@
 import crypto from 'node:crypto';
 import { getFirebaseAdmin } from '../config/firebaseAdmin.js';
+import { serverConfig } from '../config/env.js';
 import { authorizeEmployeeTarget, getRoleDefinition } from '../config/roles.js';
 import { resolveFirebaseLocationHierarchy } from './rtdbLocationResolver.js';
+import { validateUploadedFile } from './validationService.js';
+import {
+  deleteFileFromDrive,
+  ensureModuleMediaFolder,
+  uploadFileToDrive,
+} from './googleDriveService.js';
 import { appendAuditLog, listAuthorizedAuditLogs } from './fileManagementService.js';
 import { listScopedEmployees } from './employeeDirectoryService.js';
 
@@ -754,6 +761,14 @@ export async function deleteCentralModuleRecord(moduleKey, recordId, employee) {
     throw err;
   }
 
+  if (moduleKey === 'education' && Array.isArray(existing.photos)) {
+    for (const p of existing.photos) {
+      if (p?.driveFileId) {
+        await deleteFileFromDrive(p.driveFileId).catch(() => null);
+      }
+    }
+  }
+
   await db.ref(`${cfg.rtdbPath}/${recordId}`).remove();
   await appendAuditLog(db, {
     action: `${moduleKey}_delete`,
@@ -765,6 +780,812 @@ export async function deleteCentralModuleRecord(moduleKey, recordId, employee) {
   });
 
   return { deleted: true, recordId };
+}
+
+function normalizePhotoArray(rawPhotos, fallbackPhotoUrl, fallbackCaption = '') {
+  const list = [];
+  const seen = new Set();
+  const push = (item, idx) => {
+    if (!item) return;
+    const url = typeof item === 'string' ? item : item.imageUrl || item.photoUrl || '';
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    list.push({
+      photoId: (typeof item === 'object' && item.photoId) || `ph_${idx + 1}`,
+      imageUrl: url,
+      driveFileId: (typeof item === 'object' && item.driveFileId) || null,
+      caption: (typeof item === 'object' && item.caption) || fallbackCaption || '',
+    });
+  };
+  if (Array.isArray(rawPhotos)) {
+    rawPhotos.forEach((p, idx) => push(p, idx));
+  } else if (rawPhotos && typeof rawPhotos === 'object') {
+    Object.values(rawPhotos).forEach((p, idx) => push(p, idx));
+  }
+  if (fallbackPhotoUrl) {
+    push({ imageUrl: fallbackPhotoUrl, caption: fallbackCaption }, list.length);
+  }
+  return list;
+}
+
+/**
+ * Creates or updates a School / Library / Education Facility with multi-photo Google Drive uploads.
+ * Stores metadata cleanly in `vms/modules/education/{recordId}` with zero `driveFiles` RTDB entries.
+ */
+export async function saveEducationFacilityRecord({ body = {}, files = [], employee }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const scopeLevel = String(body.scopeLevel || 'village').toLowerCase();
+  const authCheck = authorizeEmployeeTarget(employee, {
+    scopeLevel,
+    districtId: body.districtId,
+    mandalId: body.mandalId,
+    villageId: body.villageId || body.panchayatId,
+    department: 'Education',
+  });
+  if (!authCheck.allowed || !authCheck.roleDef.canUpload) {
+    const err = new Error(authCheck.reason || 'You do not have permission to manage Education records.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const loc = await resolveFirebaseLocationHierarchy({
+    scopeLevel,
+    districtId: body.districtId,
+    mandalId: body.mandalId,
+    villageId: body.villageId || body.panchayatId,
+  });
+
+  const title = String(body.title || body.name || '').trim();
+  const description = String(body.description || '').trim();
+  const facilityType = String(body.facilityType || 'School').trim();
+  if (title.length < 2 || description.length < 5) {
+    const err = new Error('Institution/Facility Name and Description are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const recordId =
+    String(body.recordId || '').trim() ||
+    `edu_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+  const existingSnap = await db.ref(`vms/modules/education/${recordId}`).get();
+  const existing = existingSnap.exists() ? existingSnap.val() : {};
+
+  // Parse retained existing photos
+  let retainedPhotos = [];
+  if (body.existingPhotosJson) {
+    try {
+      const parsed = JSON.parse(body.existingPhotosJson);
+      if (Array.isArray(parsed)) retainedPhotos = parsed.filter((p) => p && p.imageUrl);
+    } catch {
+      retainedPhotos = Array.isArray(existing.photos) ? existing.photos : [];
+    }
+  } else if (existingSnap.exists() && Array.isArray(existing.photos)) {
+    retainedPhotos = existing.photos;
+  }
+
+  // Delete Drive files explicitly removed during edit
+  if (Array.isArray(existing.photos)) {
+    const keptUrls = new Set(retainedPhotos.map((p) => p.imageUrl));
+    for (const oldPhoto of existing.photos) {
+      if (oldPhoto?.driveFileId && !keptUrls.has(oldPhoto.imageUrl)) {
+        await deleteFileFromDrive(oldPhoto.driveFileId).catch(() => null);
+      }
+    }
+  }
+
+  // Optional pasted URLs (newline/comma separated)
+  const extraUrls = String(body.photoUrls || '')
+    .split(/[\r\n,]+/)
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u))
+    .map((u, i) => ({
+      photoId: `url_${Date.now()}_${i}`,
+      imageUrl: u,
+      driveFileId: null,
+      caption: '',
+    }));
+
+  // Upload any newly attached image files directly to Google Drive (`appProperties: { visibility: 'public', module: 'education' }`)
+  const uploadedPhotos = [];
+  if (Array.isArray(files) && files.length > 0) {
+    const folderInfo = await ensureModuleMediaFolder(loc, 'Education', 'Images');
+    const prefix = serverConfig.publicApiBaseUrl || '';
+    for (const file of files) {
+      const validation = validateUploadedFile(file, 'Images');
+      if (!validation.valid) {
+        const err = new Error(validation.error);
+        err.statusCode = 400;
+        throw err;
+      }
+      const safeName = `edu_${recordId}_${Date.now()}_${validation.cleanFileName}`;
+      const driveRes = await uploadFileToDrive({
+        drive: folderInfo.drive,
+        folderId: folderInfo.targetFolderId,
+        fileName: safeName,
+        mimeType: validation.mimeType,
+        buffer: file.buffer,
+        description: `VMS-AP Education Facility photo for ${title}`,
+        appProperties: {
+          visibility: 'public',
+          module: 'education',
+          scopeLevel: loc.scopeLevel,
+        },
+      });
+      uploadedPhotos.push({
+        photoId: `edup_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+        imageUrl: `${prefix}/api/drive/public/media/${encodeURIComponent(driveRes.id)}`,
+        driveFileId: driveRes.id,
+        caption: '',
+      });
+    }
+  }
+
+  const photos = normalizePhotoArray([...retainedPhotos, ...uploadedPhotos, ...extraUrls]);
+  const amenitiesList = Array.isArray(body.amenities)
+    ? body.amenities
+    : String(body.amenities || '')
+        .split(/[\r\n,]+/)
+        .map((a) => a.trim())
+        .filter(Boolean);
+
+  const now = new Date().toISOString();
+  const publishDirectly = body.publishDirectly !== false && body.publishDirectly !== 'false';
+  const nextStatus = publishDirectly ? 'published' : 'draft';
+
+  const record = {
+    ...existing,
+    recordId,
+    moduleKey: 'education',
+    facilityType,
+    category: facilityType,
+    title,
+    name: title,
+    description,
+    schoolCode: String(body.schoolCode || '').trim() || undefined,
+    establishedYear: String(body.establishedYear || '').trim() || undefined,
+    managementType: String(body.managementType || '').trim() || undefined,
+    medium: String(body.medium || '').trim() || undefined,
+    classesOffered: String(body.classesOffered || '').trim() || undefined,
+    studentStrength: String(body.studentStrength || '').trim() || undefined,
+    headName: String(body.headName || '').trim() || undefined,
+    timings: String(body.timings || '').trim() || undefined,
+    amenities: amenitiesList,
+    officeAddress: String(body.officeAddress || '').trim() || undefined,
+    officePhone: String(body.officePhone || '').trim() || undefined,
+    officeEmail: String(body.officeEmail || '').trim() || undefined,
+    officialUrl: String(body.officialUrl || '').trim() || undefined,
+    photos,
+    photoUrl: photos[0]?.imageUrl || undefined,
+    department: 'Education',
+    scopeLevel: loc.scopeLevel,
+    districtId: loc.districtId || null,
+    districtName: loc.districtName || null,
+    mandalId: loc.mandalId || null,
+    mandalName: loc.mandalName || null,
+    villageId: loc.villageId || null,
+    villageName: loc.villageName || null,
+    panchayatId: loc.panchayatId || null,
+    status: nextStatus,
+    publicationStatus: nextStatus,
+    visibility: publishDirectly ? 'public' : 'private',
+    uploadedByEmployeeId: existing.uploadedByEmployeeId || employee.employeeId || null,
+    updatedByEmployeeId: employee.employeeId || null,
+    updatedByName: employee.displayName || employee.email,
+    publishedAt: publishDirectly ? existing.publishedAt || now : existing.publishedAt || null,
+    createdAt: existing.createdAt || now,
+    updatedAt: now,
+  };
+
+  const cleanRecord = JSON.parse(JSON.stringify(record));
+  await db.ref(`vms/modules/education/${recordId}`).set(cleanRecord);
+  return cleanRecord;
+}
+
+/**
+ * Public Sanitized Schools & Education Directory API
+ * Returns Schools, Libraries, Anganwadis, and Other Education Facilities with photos array (for single photo or carousel).
+ */
+export async function getPublicEducationDirectory({ districtId = '', mandalId = '', panchayatId = '' } = {}) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const normToken = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const slugLegacy = (v) =>
+    String(v || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+
+  const distTok = normToken(districtId);
+  const mndTok = normToken(mandalId);
+  const vilTok = normToken(panchayatId);
+
+  const [eduSnap, facSnap, legSnap] = await Promise.all([
+    db.ref('vms/modules/education').get().catch(() => null),
+    panchayatId ? db.ref(`vms/panchayatFacilities/${panchayatId}`).get().catch(() => null) : null,
+    districtId && mandalId && panchayatId
+      ? db
+          .ref(
+            `facilities/schools-and-libraries/${slugLegacy(districtId)}/${slugLegacy(
+              mandalId
+            )}/${slugLegacy(panchayatId)}`
+          )
+          .get()
+          .catch(() => null)
+      : null,
+  ]);
+
+  const items = [];
+  const seenIds = new Set();
+
+  if (eduSnap?.exists()) {
+    Object.entries(eduSnap.val() || {}).forEach(([k, item]) => {
+      if (!item || typeof item !== 'object') return;
+      const st = String(item.publicationStatus || item.status || '').toLowerCase();
+      if (st !== 'published') return;
+      if (String(item.visibility || 'public').toLowerCase() !== 'public') return;
+
+      if (vilTok) {
+        const sc = String(item.scopeLevel || (item.villageId || item.panchayatId ? 'village' : 'state')).toLowerCase();
+        const matchesVillage =
+          normToken(item.panchayatId) === vilTok || normToken(item.villageId) === vilTok;
+        const matchesMandal = sc === 'mandal' && normToken(item.mandalId) === mndTok;
+        const matchesDist = sc === 'district' && normToken(item.districtId) === distTok;
+        const matchesState = sc === 'state' || sc === 'higher_admin';
+        if (!matchesVillage && !matchesMandal && !matchesDist && !matchesState) return;
+      }
+
+      const id = item.recordId || k;
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+
+      const photos = normalizePhotoArray(item.photos, item.photoUrl || item.imageUrl, item.title);
+      items.push({
+        recordId: id,
+        title: item.title || item.name || 'Education Facility',
+        facilityType: item.facilityType || item.category || 'School',
+        description: item.description || '',
+        schoolCode: item.schoolCode || '',
+        establishedYear: item.establishedYear || '',
+        managementType: item.managementType || '',
+        medium: item.medium || '',
+        classesOffered: item.classesOffered || '',
+        studentStrength: item.studentStrength || '',
+        headName: item.headName || '',
+        timings: item.timings || '',
+        amenities: Array.isArray(item.amenities) ? item.amenities : [],
+        officeAddress: item.officeAddress || '',
+        officePhone: item.officePhone || '',
+        officeEmail: item.officeEmail || '',
+        officialUrl: item.officialUrl || '',
+        photos,
+        updatedAt: item.updatedAt || item.publishedAt || item.createdAt || '',
+      });
+    });
+  }
+
+  // Bridge published Education / School / Library facilities stored under `vms/panchayatFacilities`
+  if (facSnap?.exists()) {
+    Object.entries(facSnap.val() || {}).forEach(([k, f]) => {
+      if (!f || String(f.visibility || '').toLowerCase() !== 'public') return;
+      const cat = String(f.category || '').toLowerCase();
+      if (!/(education|school|library|anganwadi|college)/.test(cat)) return;
+      const id = f.facilityId || k;
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+
+      const photos = normalizePhotoArray(f.photos, f.photoUrl || f.imageUrl, f.name);
+      items.push({
+        recordId: id,
+        title: f.name || f.title || 'Education Facility',
+        facilityType: /library/i.test(cat)
+          ? 'Library'
+          : /school|education/i.test(cat)
+          ? 'School'
+          : 'Other Education Facility',
+        description: f.description || '',
+        schoolCode: '',
+        establishedYear: '',
+        managementType: '',
+        medium: '',
+        classesOffered: '',
+        studentStrength: '',
+        headName: '',
+        timings: '',
+        amenities: [],
+        officeAddress: f.address || '',
+        officePhone: f.phone || '',
+        officeEmail: '',
+        officialUrl: '',
+        photos,
+        updatedAt: f.updatedAt || '',
+      });
+    });
+  }
+
+  // Bridge legacy `facilities/schools-and-libraries` if present
+  if (legSnap?.exists()) {
+    Object.entries(legSnap.val() || {}).forEach(([k, l], idx) => {
+      if (!l || typeof l !== 'object') return;
+      const id = l.recordId || `leg_edu_${idx}`;
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      const photos = normalizePhotoArray(l.photos, l.photoUrl || l.imageUrl, l.title || l.name);
+      items.push({
+        recordId: id,
+        title: l.title || l.name || 'Education Facility',
+        facilityType: l.facilityType || (/library/i.test(l.title || '') ? 'Library' : 'School'),
+        description: l.about || l.description || '',
+        schoolCode: l.schoolId || '',
+        establishedYear: l.established || '',
+        managementType: '',
+        medium: '',
+        classesOffered: '',
+        studentStrength: l.strength || l.count || '',
+        headName: '',
+        timings: '',
+        amenities: Array.isArray(l.points) ? l.points : [],
+        officeAddress: l.location || '',
+        officePhone: l.contact || '',
+        officeEmail: '',
+        officialUrl: '',
+        photos,
+        updatedAt: '',
+      });
+    });
+  }
+
+  // Strip stale unreachable return - handled below
+  return { items };
+}
+
+const ALL_FACILITY_CATEGORY_MAP = {
+  education: { key: 'education', rtdbPath: 'vms/modules/education', driveFolder: 'Education', label: 'Schools & Education' },
+  water_resources: { key: 'water_resources', rtdbPath: 'vms/modules/water_resources', driveFolder: 'WaterResources', label: 'Water Resources' },
+  agriculture: { key: 'agriculture', rtdbPath: 'vms/modules/agriculture', driveFolder: 'Agriculture', label: 'Agriculture' },
+  horticulture: { key: 'horticulture', rtdbPath: 'vms/modules/horticulture', driveFolder: 'Horticulture', label: 'Horticulture' },
+  animal_husbandry: { key: 'animal_husbandry', rtdbPath: 'vms/modules/animal_husbandry', driveFolder: 'AnimalHusbandry', label: 'Animal Husbandry' },
+  health: { key: 'health', rtdbPath: 'vms/modules/health', driveFolder: 'Health', label: 'Health & Sanitation' },
+  infrastructure: { key: 'infrastructure', rtdbPath: 'vms/modules/infrastructure', driveFolder: 'Infrastructure', label: 'Infrastructure' },
+  other_facilities: { key: 'other_facilities', rtdbPath: 'vms/modules/other_facilities', driveFolder: 'OtherFacilities', label: 'Other Basic & Important Facilities' },
+};
+
+function assertFacilitiesRoleAuthorized(employee) {
+  const roleDef = employee?.roleDef || getRoleDefinition(employee?.role);
+  if (!roleDef || !Array.isArray(roleDef.allowedModules) || !roleDef.allowedModules.includes('facilities')) {
+    const err = new Error(`Role "${roleDef?.label || employee?.role}" is not authorized to manage Facilities.`);
+    err.statusCode = 403;
+    throw err;
+  }
+  return roleDef;
+}
+
+/**
+ * Employee Portal: Lists facility records in a category filtered strictly by employee location scope.
+ */
+export async function listEmployeeFacilities(employee, { categoryKey = 'education', search = '' } = {}) {
+  assertFacilitiesRoleAuthorized(employee);
+  const cfg = ALL_FACILITY_CATEGORY_MAP[categoryKey];
+  if (!cfg) {
+    const err = new Error(`Unsupported facility category "${categoryKey}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const snap = await db.ref(cfg.rtdbPath).get();
+  if (!snap.exists()) return [];
+
+  const q = String(search || '').trim().toLowerCase();
+  return Object.entries(snap.val() || {})
+    .map(([k, item]) => ({
+      recordId: item?.recordId || k,
+      categoryKey: cfg.key,
+      ...item,
+    }))
+    .filter((item) => {
+      const check = authorizeEmployeeTarget(employee, {
+        scopeLevel: item.scopeLevel || (item.villageId || item.panchayatId ? 'village' : 'state'),
+        districtId: item.districtId || null,
+        mandalId: item.mandalId || null,
+        villageId: item.villageId || item.panchayatId || null,
+      });
+      if (!check.allowed) return false;
+      if (!q) return true;
+      const hay = `${item.title || item.name || ''} ${item.facilityType || ''} ${item.description || ''} ${item.officeAddress || ''}`.toLowerCase();
+      return hay.includes(q);
+    })
+    .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
+}
+
+/**
+ * Employee Portal: Creates or updates any Facility category record with optional single/multiple Google Drive photos.
+ */
+export async function saveEmployeeFacilityRecord({ body = {}, files = [], employee }) {
+  assertFacilitiesRoleAuthorized(employee);
+  const categoryKey = String(body.categoryKey || 'education').trim();
+  const cfg = ALL_FACILITY_CATEGORY_MAP[categoryKey];
+  if (!cfg) {
+    const err = new Error(`Unsupported facility category "${categoryKey}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const scopeLevel = String(body.scopeLevel || employee?.roleDef?.scopeLevel || 'village').toLowerCase();
+  const authCheck = authorizeEmployeeTarget(employee, {
+    scopeLevel,
+    districtId: body.districtId || employee.districtId,
+    mandalId: body.mandalId || employee.mandalId,
+    villageId: body.villageId || body.panchayatId || employee.villageId || employee.panchayatId,
+  });
+  if (!authCheck.allowed || !authCheck.roleDef.canUpload) {
+    const err = new Error(authCheck.reason || 'Permission denied.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const loc = await resolveFirebaseLocationHierarchy({
+    scopeLevel,
+    districtId: body.districtId || employee.districtId,
+    mandalId: body.mandalId || employee.mandalId,
+    villageId: body.villageId || body.panchayatId || employee.villageId || employee.panchayatId,
+  });
+
+  const title = String(body.title || body.name || '').trim();
+  const description = String(body.description || '').trim();
+  const facilityType = String(body.facilityType || cfg.label).trim();
+  if (title.length < 2 || description.length < 5) {
+    const err = new Error('Facility Name / Title and Description are required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const recordId =
+    String(body.recordId || '').trim() ||
+    `${categoryKey.slice(0, 4)}_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+  const existingSnap = await db.ref(`${cfg.rtdbPath}/${recordId}`).get();
+  const existing = existingSnap.exists() ? existingSnap.val() : {};
+
+  let retainedPhotos = [];
+  if (body.existingPhotosJson) {
+    try {
+      const parsed = JSON.parse(body.existingPhotosJson);
+      if (Array.isArray(parsed)) retainedPhotos = parsed.filter((p) => p && p.imageUrl);
+    } catch {
+      retainedPhotos = Array.isArray(existing.photos) ? existing.photos : [];
+    }
+  } else if (existingSnap.exists() && Array.isArray(existing.photos)) {
+    retainedPhotos = existing.photos;
+  }
+
+  if (Array.isArray(existing.photos)) {
+    const keptUrls = new Set(retainedPhotos.map((p) => p.imageUrl));
+    for (const oldPhoto of existing.photos) {
+      if (oldPhoto?.driveFileId && !keptUrls.has(oldPhoto.imageUrl)) {
+        await deleteFileFromDrive(oldPhoto.driveFileId).catch(() => null);
+      }
+    }
+  }
+
+  const uploadedPhotos = [];
+  if (Array.isArray(files) && files.length > 0) {
+    const folderInfo = await ensureModuleMediaFolder(loc, `Facilities_${cfg.driveFolder}`, 'Images');
+    const prefix = serverConfig.publicApiBaseUrl || '';
+    for (const file of files) {
+      const validation = validateUploadedFile(file, 'Images');
+      if (!validation.valid) {
+        const err = new Error(validation.error);
+        err.statusCode = 400;
+        throw err;
+      }
+      const safeName = `${categoryKey}_${recordId}_${Date.now()}_${validation.cleanFileName}`;
+      const driveRes = await uploadFileToDrive({
+        drive: folderInfo.drive,
+        folderId: folderInfo.targetFolderId,
+        fileName: safeName,
+        mimeType: validation.mimeType,
+        buffer: file.buffer,
+        description: `VMS-AP Facility photo (${cfg.label}) for ${title}`,
+        appProperties: {
+          visibility: 'public',
+          module: 'facilities',
+          categoryKey,
+          scopeLevel: loc.scopeLevel,
+        },
+      });
+      uploadedPhotos.push({
+        photoId: `facp_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+        imageUrl: `${prefix}/api/drive/public/media/${encodeURIComponent(driveRes.id)}`,
+        driveFileId: driveRes.id,
+        caption: '',
+      });
+    }
+  }
+
+  const photos = normalizePhotoArray([...retainedPhotos, ...uploadedPhotos]);
+  const amenitiesList = Array.isArray(body.amenities)
+    ? body.amenities
+    : String(body.amenities || '')
+        .split(/[\r\n,]+/)
+        .map((a) => a.trim())
+        .filter(Boolean);
+
+  const now = new Date().toISOString();
+  const publishDirectly = body.publishDirectly !== false && body.publishDirectly !== 'false';
+  const nextStatus = publishDirectly ? 'published' : 'draft';
+
+  const record = {
+    ...existing,
+    recordId,
+    moduleKey: categoryKey,
+    categoryKey,
+    facilityType,
+    category: facilityType,
+    title,
+    name: title,
+    description,
+    schoolCode: String(body.schoolCode || '').trim() || undefined,
+    establishedYear: String(body.establishedYear || '').trim() || undefined,
+    managementType: String(body.managementType || '').trim() || undefined,
+    medium: String(body.medium || '').trim() || undefined,
+    classesOffered: String(body.classesOffered || '').trim() || undefined,
+    studentStrength: String(body.studentStrength || body.capacity || '').trim() || undefined,
+    capacity: String(body.capacity || body.studentStrength || '').trim() || undefined,
+    headName: String(body.headName || '').trim() || undefined,
+    timings: String(body.timings || '').trim() || undefined,
+    amenities: amenitiesList,
+    officeAddress: String(body.officeAddress || '').trim() || undefined,
+    officePhone: String(body.officePhone || '').trim() || undefined,
+    officeEmail: String(body.officeEmail || '').trim() || undefined,
+    officialUrl: String(body.officialUrl || '').trim() || undefined,
+    photos,
+    photoUrl: photos[0]?.imageUrl || undefined,
+    department: cfg.label,
+    scopeLevel: loc.scopeLevel,
+    districtId: loc.districtId || null,
+    districtName: loc.districtName || null,
+    mandalId: loc.mandalId || null,
+    mandalName: loc.mandalName || null,
+    villageId: loc.villageId || null,
+    villageName: loc.villageName || null,
+    panchayatId: loc.panchayatId || null,
+    status: nextStatus,
+    publicationStatus: nextStatus,
+    visibility: publishDirectly ? 'public' : 'private',
+    uploadedByEmployeeId: existing.uploadedByEmployeeId || employee.employeeId || null,
+    updatedByEmployeeId: employee.employeeId || null,
+    updatedByName: employee.displayName || employee.email,
+    publishedAt: publishDirectly ? existing.publishedAt || now : existing.publishedAt || null,
+    createdAt: existing.createdAt || now,
+    updatedAt: now,
+  };
+
+  const cleanRecord = JSON.parse(JSON.stringify(record));
+  await db.ref(`${cfg.rtdbPath}/${recordId}`).set(cleanRecord);
+  return cleanRecord;
+}
+
+export async function deleteEmployeeFacilityRecord(categoryKey, recordId, employee) {
+  assertFacilitiesRoleAuthorized(employee);
+  const cfg = ALL_FACILITY_CATEGORY_MAP[categoryKey];
+  if (!cfg) {
+    const err = new Error(`Unsupported facility category "${categoryKey}".`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const snap = await db.ref(`${cfg.rtdbPath}/${recordId}`).get();
+  if (!snap.exists()) {
+    const err = new Error('Facility record not found.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const existing = snap.val();
+  const check = authorizeEmployeeTarget(employee, {
+    scopeLevel: existing.scopeLevel || 'village',
+    districtId: existing.districtId || null,
+    mandalId: existing.mandalId || null,
+    villageId: existing.villageId || existing.panchayatId || null,
+  });
+  if (!check.allowed || !check.roleDef.canDeleteAny) {
+    const err = new Error(check.reason || 'Delete not authorized.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (Array.isArray(existing.photos)) {
+    for (const p of existing.photos) {
+      if (p?.driveFileId) {
+        await deleteFileFromDrive(p.driveFileId).catch(() => null);
+      }
+    }
+  }
+
+  await db.ref(`${cfg.rtdbPath}/${recordId}`).remove();
+  return { deleted: true, recordId };
+}
+
+const FACILITY_MODULE_DEFS = [
+  { key: 'water_resources', rtdbPath: 'vms/modules/water_resources', legacySlug: 'water-facilities', label: 'Water Resources' },
+  { key: 'agriculture', rtdbPath: 'vms/modules/agriculture', legacySlug: null, label: 'Agriculture' },
+  { key: 'horticulture', rtdbPath: 'vms/modules/horticulture', legacySlug: null, label: 'Horticulture' },
+  { key: 'animal_husbandry', rtdbPath: 'vms/modules/animal_husbandry', legacySlug: null, label: 'Animal Husbandry' },
+  { key: 'health', rtdbPath: 'vms/modules/health', legacySlug: 'health-facility', label: 'Health & Sanitation' },
+  { key: 'infrastructure', rtdbPath: 'vms/modules/infrastructure', legacySlug: 'transportation', label: 'Infrastructure' },
+  { key: 'other_facilities', rtdbPath: 'vms/modules/other_facilities', legacySlug: 'sachivalayam', label: 'Other Basic & Important Facilities' },
+];
+
+function classifyFacilityBucket(rawCategory = '') {
+  const c = String(rawCategory || '').toLowerCase();
+  if (/(education|school|library|anganwadi|college)/.test(c)) return 'education';
+  if (/(water|pond|river|canal|tank|rws|drinking)/.test(c)) return 'water_resources';
+  if (/(horticulture|nursery|orchard|plantation)/.test(c)) return 'horticulture';
+  if (/(agri|crop|rythu|soil|fertilizer|seed)/.test(c)) return 'agriculture';
+  if (/(animal|veterinary|livestock|cattle|dairy)/.test(c)) return 'animal_husbandry';
+  if (/(health|hospital|clinic|phc|sanitation|medical|sub-center)/.test(c)) return 'health';
+  if (/(infra|road|building|hall|transport|light|market|drainage)/.test(c)) return 'infrastructure';
+  return 'other_facilities';
+}
+
+/**
+ * Unified Public Facilities Directory API
+ * Aggregates Education, Water Resources, Agriculture, Horticulture, Animal Husbandry, Health, Infrastructure, and Other Facilities.
+ */
+export async function getPublicFacilitiesDirectory({ districtId = '', mandalId = '', panchayatId = '' } = {}) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
+
+  const normToken = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const slugLegacy = (v) =>
+    String(v || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+
+  const distTok = normToken(districtId);
+  const mndTok = normToken(mandalId);
+  const vilTok = normToken(panchayatId);
+
+  const eduData = await getPublicEducationDirectory({ districtId, mandalId, panchayatId }).catch(() => ({ items: [] }));
+
+  const byCategory = {
+    education: eduData.items || [],
+    water_resources: [],
+    agriculture: [],
+    horticulture: [],
+    animal_husbandry: [],
+    health: [],
+    infrastructure: [],
+    other_facilities: [],
+  };
+
+  const seenIds = new Set(byCategory.education.map((x) => x.recordId));
+
+  const [modSnaps, facSnap, legacySnaps] = await Promise.all([
+    Promise.all(FACILITY_MODULE_DEFS.map((d) => db.ref(d.rtdbPath).get().catch(() => null))),
+    panchayatId ? db.ref(`vms/panchayatFacilities/${panchayatId}`).get().catch(() => null) : null,
+    Promise.all(
+      FACILITY_MODULE_DEFS.map((d) =>
+        d.legacySlug && districtId && mandalId && panchayatId
+          ? db
+              .ref(
+                `facilities/${d.legacySlug}/${slugLegacy(districtId)}/${slugLegacy(
+                  mandalId
+                )}/${slugLegacy(panchayatId)}`
+              )
+              .get()
+              .catch(() => null)
+          : Promise.resolve(null)
+      )
+    ),
+  ]);
+
+  FACILITY_MODULE_DEFS.forEach((def, idx) => {
+    const snap = modSnaps[idx];
+    if (snap?.exists()) {
+      Object.entries(snap.val() || {}).forEach(([k, item]) => {
+        if (!item || typeof item !== 'object') return;
+        const st = String(item.publicationStatus || item.status || '').toLowerCase();
+        if (st !== 'published') return;
+        if (String(item.visibility || 'public').toLowerCase() !== 'public') return;
+
+        if (vilTok) {
+          const sc = String(item.scopeLevel || (item.villageId || item.panchayatId ? 'village' : 'state')).toLowerCase();
+          const mVil = normToken(item.panchayatId) === vilTok || normToken(item.villageId) === vilTok;
+          const mMnd = sc === 'mandal' && normToken(item.mandalId) === mndTok;
+          const mDist = sc === 'district' && normToken(item.districtId) === distTok;
+          const mState = sc === 'state' || sc === 'higher_admin';
+          if (!mVil && !mMnd && !mDist && !mState) return;
+        }
+
+        const id = item.recordId || k;
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+
+        byCategory[def.key].push({
+          recordId: id,
+          title: item.title || item.name || def.label,
+          facilityType: item.facilityType || item.category || def.label,
+          description: item.description || '',
+          establishedYear: item.establishedYear || '',
+          managementType: item.managementType || '',
+          officeAddress: item.officeAddress || item.location || '',
+          officePhone: item.officePhone || item.contact || '',
+          officeEmail: item.officeEmail || '',
+          officialUrl: item.officialUrl || '',
+          timings: item.timings || '',
+          headName: item.headName || '',
+          capacity: item.studentStrength || item.capacity || item.count || '',
+          amenities: Array.isArray(item.amenities) ? item.amenities : [],
+          photos: normalizePhotoArray(item.photos, item.photoUrl || item.imageUrl, item.title || item.name),
+          updatedAt: item.updatedAt || item.publishedAt || item.createdAt || '',
+        });
+      });
+    }
+
+    const legSnap = legacySnaps[idx];
+    if (legSnap?.exists()) {
+      Object.entries(legSnap.val() || {}).forEach(([k, l], i) => {
+        if (!l || typeof l !== 'object') return;
+        const id = l.recordId || `leg_${def.key}_${i}`;
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+        byCategory[def.key].push({
+          recordId: id,
+          title: l.title || l.name || def.label,
+          facilityType: def.label,
+          description: l.about || l.description || '',
+          officeAddress: l.location || '',
+          officePhone: l.contact || '',
+          officialUrl: '',
+          timings: l.timings || '',
+          headName: '',
+          capacity: l.count || l.strength || '',
+          amenities: Array.isArray(l.points) ? l.points : [],
+          photos: normalizePhotoArray(l.photos, l.photoUrl || l.imageUrl, l.title || l.name),
+          updatedAt: '',
+        });
+      });
+    }
+  });
+
+  if (facSnap?.exists()) {
+    Object.entries(facSnap.val() || {}).forEach(([k, f]) => {
+      if (!f || String(f.visibility || '').toLowerCase() !== 'public') return;
+      const id = f.facilityId || k;
+      if (seenIds.has(id)) return;
+      seenIds.add(id);
+      const bucket = classifyFacilityBucket(f.category || f.name);
+      byCategory[bucket].push({
+        recordId: id,
+        title: f.name || f.title || 'Public Facility',
+        facilityType: f.category || 'Facility',
+        description: f.description || '',
+        officeAddress: f.address || '',
+        officePhone: f.phone || '',
+        officialUrl: f.officialUrl || '',
+        timings: f.timings || '',
+        headName: '',
+        capacity: '',
+        amenities: [],
+        photos: normalizePhotoArray(f.photos, f.photoUrl || f.imageUrl, f.name),
+        updatedAt: f.updatedAt || '',
+      });
+    });
+  }
+
+  return { byCategory };
 }
 
 export async function generateScopedReport(employee, { reportType = 'panchayat' } = {}) {

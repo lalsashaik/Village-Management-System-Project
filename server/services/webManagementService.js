@@ -927,5 +927,6 @@ export async function getPublicWebPortalCascade({ districtId, mandalId, panchaya
     tickerMessages,
     overview,
     pages,
+    aboutPanchayatProfile: vilNode?.aboutPanchayatProfile || null,
   };
 }

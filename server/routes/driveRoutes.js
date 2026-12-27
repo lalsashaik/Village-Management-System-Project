@@ -10,6 +10,7 @@ import {
   getDriveFileMetadata,
   generateGoogleOAuthConsentUrl,
   exchangeOAuthCodeForTokens,
+  isInvalidGrantError,
   listKnownDriveFolders,
   streamFileFromDrive,
 } from '../services/googleDriveService.js';
@@ -103,7 +104,7 @@ router.get('/drive/oauth/url', requireAuthenticatedEmployee, async (req, res) =>
  */
 router.get('/drive/oauth/callback', async (req, res) => {
   const { code, state, error: oauthErr } = req.query;
-  const redirectBase = `${serverConfig.frontendOrigin.replace(/\/+$/, '')}/employee/drive`;
+  const redirectBase = `${serverConfig.frontendOrigin.replace(/\/+$/, '')}/portal/data-storage`;
 
   if (oauthErr) {
     return res.redirect(`${redirectBase}?oauth=error&reason=${encodeURIComponent(String(oauthErr))}`);
@@ -407,7 +408,29 @@ router.get('/drive/public/media/:fileId', async (req, res) => {
 
     return res.status(404).json({ error: 'Media item not found.' });
   } catch (err) {
-    return res.status(500).json({ error: `Unable to deliver public media: ${err.message}` });
+    if (isInvalidGrantError(err) || err?.statusCode === 503) {
+      // Fallback: if the Google Drive asset is publicly readable (`anyone` permission), stream via CDN
+      for (const cdnUrl of [
+        `https://lh3.googleusercontent.com/d/${encodeURIComponent(targetId)}=w1600`,
+        `https://drive.google.com/uc?export=download&id=${encodeURIComponent(targetId)}`,
+      ]) {
+        try {
+          const upstream = await fetch(cdnUrl, { redirect: 'follow' });
+          const cType = String(upstream.headers.get('content-type') || '').toLowerCase();
+          if (upstream.ok && (cType.startsWith('image/') || cType.startsWith('application/pdf'))) {
+            const buf = Buffer.from(await upstream.arrayBuffer());
+            res.setHeader('Content-Type', cType);
+            res.setHeader('Cache-Control', 'public, max-age=300');
+            return res.status(200).send(buf);
+          }
+        } catch {
+          // Try next CDN fallback URL
+        }
+      }
+    }
+    return res
+      .status(err?.statusCode || 500)
+      .json({ error: `Unable to deliver public media: ${err.message}` });
   }
 });
 

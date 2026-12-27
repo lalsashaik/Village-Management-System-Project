@@ -5,6 +5,7 @@ import { serverConfig } from '../config/env.js';
 import { validateUploadedFile } from './validationService.js';
 import { resolveFirebaseLocationHierarchy } from './rtdbLocationResolver.js';
 import {
+  deleteFileFromDrive,
   ensureHierarchyFolders,
   extractDriveFolderId,
   uploadFileToDrive,
@@ -214,6 +215,7 @@ function sanitizeOfficialCard(item, defaults = {}) {
     termStarted: item.termStarted || item.joiningDate || '',
     termEnded: item.termEnded || (item.status === 'Active' ? 'Active / Incumbent' : ''),
     gender: item.gender || '',
+    educationQualification: item.educationQualification || item.qualification || '',
     mobileNumber: cleanPhone,
     emailId: cleanEmail,
     photoUrl: item.photoUrl || item.photoUrlCustom || null,
@@ -249,7 +251,7 @@ function sanitizeHistoryEntry(item, idx = 0) {
 /**
  * Resolves Assembly (MLA) and Parliamentary (MP) constituency IDs matching a District/Mandal/Village.
  */
-function findMatchingConstituencies(geoMap = {}, loc = {}) {
+export function findMatchingConstituencies(geoMap = {}, loc = {}) {
   const distTokens = new Set([normalizeToken(loc.districtId), normalizeToken(loc.districtName)].filter(Boolean));
   const mndTokens = new Set([normalizeToken(loc.mandalId), normalizeToken(loc.mandalName)].filter(Boolean));
   const vilTokens = new Set([normalizeToken(loc.panchayatId), normalizeToken(loc.panchayatName)].filter(Boolean));
@@ -978,6 +980,7 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
 
   const {
     recordId,
+    roleKey = '',
     chamber = 'mla',
     districtId,
     mandalId,
@@ -987,6 +990,9 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
     designationTitle,
     prefix = '',
     gender = '',
+    casteCategory = '',
+    educationQualification = '',
+    qualification = '',
     additionalPortfolios = 'None Assigned',
     termStarted = '',
     termEnded = 'Active / Incumbent',
@@ -994,6 +1000,7 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
     emailId = '',
     assignedWard = '',
     existingFolderId = '',
+    removePhoto = '',
     serialNo = '',
     era = '',
     party = '',
@@ -1096,6 +1103,11 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
   let resolvedId = String(recordId || '').trim();
   let existingData = {};
 
+  let resolvedRoleKey = String(roleKey || '').trim().toLowerCase();
+  let resolvedWardStr = String(assignedWard || '').trim();
+  let canonicalTitle = cleanTitle;
+  let oldWardPathToDelete = null;
+
   if (level === 'state') {
     if (!['chief_minister', 'deputy_chief_minister', 'minister_pr_rd'].includes(resolvedId)) {
       resolvedId = resolvedId || `state_official_${Date.now()}`;
@@ -1135,18 +1147,111 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
       villageId,
     });
     const dashDist = await resolveLocalAdminDistrictKey(db, loc.districtId, loc.districtName);
-    if (['sarpanch', 'upa_sarpanch', 'secretary'].includes(resolvedId)) {
-      targetPath = `local-admin-data/${dashDist}/${loc.mandalId}/${loc.villageId}/${resolvedId}/details`;
-    } else if (resolvedId.startsWith('wards/')) {
-      const wardKey = resolvedId.replace(/^wards\//, '');
-      targetPath = `local-admin-data/${dashDist}/${loc.mandalId}/${loc.villageId}/wards/${wardKey}/direct-details`;
-    } else {
-      resolvedId = resolvedId || `vil_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
-      targetPath = `vms/administration/village/${loc.villageId}/${resolvedId}`;
+    const localBase = `local-admin-data/${dashDist}/${loc.mandalId}/${loc.villageId}`;
+
+    // Derive & enforce strictly 3 Village Administration roles: Sarpanch, Upa-Sarpanch, Ward Member
+    if (!resolvedRoleKey) {
+      if (resolvedId === 'sarpanch' || (/sarpanch/i.test(cleanTitle) && !/upa|vice/i.test(cleanTitle))) {
+        resolvedRoleKey = 'sarpanch';
+      } else if (resolvedId === 'upa_sarpanch' || /upa|vice/i.test(cleanTitle)) {
+        resolvedRoleKey = 'upa_sarpanch';
+      } else if (resolvedId.startsWith('wards/') || /ward/i.test(cleanTitle)) {
+        resolvedRoleKey = 'ward_member';
+      }
     }
+
+    if (!['sarpanch', 'upa_sarpanch', 'ward_member'].includes(resolvedRoleKey)) {
+      const err = new Error(
+        'Village Administration only allows Sarpanch, Upa-Sarpanch, or Ward Member positions.'
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const normWard = (w) => {
+      const clean = String(w || '').trim();
+      if (!clean) return '';
+      const stripped = clean.replace(/^0+/, '');
+      return stripped || '0';
+    };
+
+    const wardsSnap = await db.ref(`${localBase}/wards`).get().catch(() => null);
+    const wardsMap = wardsSnap?.exists() && wardsSnap.val() ? wardsSnap.val() : {};
+
+    if (resolvedRoleKey === 'sarpanch') {
+      canonicalTitle = 'Sarpanch';
+      resolvedId = 'sarpanch';
+      resolvedWardStr = '';
+      targetPath = `${localBase}/sarpanch/details`;
+    } else if (resolvedRoleKey === 'ward_member') {
+      canonicalTitle = 'Ward Member';
+      if (!resolvedWardStr) {
+        const err = new Error('Ward Number is required when designation is Ward Member.');
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const incomingNorm = normWard(resolvedWardStr);
+      const oldWardKey = resolvedId.startsWith('wards/') ? resolvedId.replace(/^wards\//, '') : null;
+
+      for (const [wKey, wVal] of Object.entries(wardsMap)) {
+        if (oldWardKey && wKey === oldWardKey) continue;
+        const d = wVal?.['direct-details'] || wVal?.details || wVal;
+        const existingNorm = normWard(d?.assignedWard || wKey.replace(/_ward$/i, ''));
+        if (existingNorm && existingNorm === incomingNorm) {
+          const err = new Error(
+            `Ward ${resolvedWardStr} is already assigned to ${d?.fullName || 'another member'}. Duplicate ward numbers are not allowed.`
+          );
+          err.statusCode = 400;
+          throw err;
+        }
+      }
+
+      const wardKey = `${incomingNorm.padStart(2, '0')}_ward`;
+      if (oldWardKey && oldWardKey !== wardKey) {
+        oldWardPathToDelete = `${localBase}/wards/${oldWardKey}`;
+      }
+      resolvedId = `wards/${wardKey}`;
+      resolvedWardStr = incomingNorm;
+      targetPath = `${localBase}/wards/${wardKey}/direct-details`;
+    } else {
+      // upa_sarpanch: can ONLY be assigned from existing Ward Members
+      canonicalTitle = 'Upa-Sarpanch';
+      const wardEntries = Object.entries(wardsMap);
+      if (wardEntries.length === 0) {
+        const err = new Error(
+          'Please add all Ward Members first before assigning an Upa-Sarpanch.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const incomingNorm = normWard(resolvedWardStr);
+      const matchedEntry = wardEntries.find(([wKey, wVal]) => {
+        const d = wVal?.['direct-details'] || wVal?.details || wVal;
+        const existingNorm = normWard(d?.assignedWard || wKey.replace(/_ward$/i, ''));
+        return incomingNorm && existingNorm === incomingNorm;
+      });
+
+      if (!matchedEntry) {
+        const err = new Error(
+          'Upa-Sarpanch must be selected from an existing Ward Member.'
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+
+      resolvedId = 'upa_sarpanch';
+      resolvedWardStr = incomingNorm;
+      targetPath = `${localBase}/upa_sarpanch/details`;
+    }
+
     const prev = await db.ref(targetPath).get();
     if (prev.exists()) existingData = prev.val() || {};
   }
+
+  const shouldRemovePhoto =
+    !photoFile && (String(removePhoto).toLowerCase() === 'true' || removePhoto === true);
 
   let uploadedMedia = null;
   if (photoFile) {
@@ -1157,29 +1262,41 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
       mandalId,
       villageId,
       constituencyId: constituencyId || existingData.constituencyFolderId,
-      existingFolderId,
-      driveBackupFolder: existingData.driveBackupFolder,
-      title: `${cleanName} - ${cleanTitle}`,
+      existingFolderId: employee?.role === 'super_admin' ? existingFolderId : '',
+      driveBackupFolder: employee?.role === 'super_admin' ? existingData.driveBackupFolder : '',
+      title: `${cleanName} - ${canonicalTitle}`,
     });
+  } else if (shouldRemovePhoto && existingData.driveFileId) {
+    await deleteFileFromDrive(existingData.driveFileId).catch(() => null);
   }
 
   const nextRecord = {
     ...existingData,
     recordId: resolvedId,
+    roleKey: resolvedRoleKey || existingData.roleKey || '',
     level,
     prefix: prefix || existingData.prefix || '',
     fullName: cleanName,
-    designationTitle: cleanTitle,
+    designationTitle: canonicalTitle,
     gender: gender || existingData.gender || '',
+    casteCategory: casteCategory || existingData.casteCategory || existingData.castCategory || '',
+    educationQualification:
+      educationQualification ||
+      qualification ||
+      existingData.educationQualification ||
+      existingData.qualification ||
+      '',
     additionalPortfolios: additionalPortfolios || existingData.additionalPortfolios || 'None Assigned',
     termStarted: termStarted || existingData.termStarted || '',
     termEnded: termEnded || existingData.termEnded || 'Active / Incumbent',
     mobileNumber: mobileNumber || existingData.mobileNumber || '',
     emailId: emailId || existingData.emailId || '',
-    assignedWard: assignedWard || existingData.assignedWard || '',
-    photoUrl: uploadedMedia?.photoUrl || existingData.photoUrl || null,
-    driveFileId: uploadedMedia?.driveFileId || existingData.driveFileId || null,
-    folderPath: uploadedMedia?.folderPath || existingData.folderPath || null,
+    assignedWard: resolvedWardStr || (resolvedRoleKey === 'sarpanch' ? '' : existingData.assignedWard || ''),
+    photoUrl: shouldRemovePhoto ? null : uploadedMedia?.photoUrl || existingData.photoUrl || null,
+    driveFileId: shouldRemovePhoto
+      ? null
+      : uploadedMedia?.driveFileId || existingData.driveFileId || null,
+    folderPath: shouldRemovePhoto ? null : uploadedMedia?.folderPath || existingData.folderPath || null,
     securityAuditLog: auditEntry,
     updatedByName: employee.displayName || employee.email,
     updatedByEmployeeId: employee.employeeId || null,
@@ -1187,6 +1304,9 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
   };
 
   await db.ref(targetPath).set(nextRecord);
+  if (oldWardPathToDelete) {
+    await db.ref(oldWardPathToDelete).remove().catch(() => null);
+  }
   return nextRecord;
 }
 

@@ -16,11 +16,22 @@ import {
   saveWebScrollingMessage,
 } from '../services/webManagementService.js';
 import {
+  getEmployeeAboutPanchayatData,
+  getPublicAboutPanchayatData,
+  saveEmployeeAboutPanchayatData,
+} from '../services/aboutPanchayatService.js';
+import {
   deleteCentralModuleRecord,
+  deleteEmployeeFacilityRecord,
+  getPublicEducationDirectory,
+  getPublicFacilitiesDirectory,
   getRoleDashboardSummary,
   getUnifiedVerificationQueue,
   listCentralModuleRecords,
+  listEmployeeFacilities,
   saveCentralModuleRecord,
+  saveEducationFacilityRecord,
+  saveEmployeeFacilityRecord,
   transitionComplaintWorkflow,
 } from '../services/portalDashboardService.js';
 import {
@@ -117,6 +128,97 @@ router.delete('/mapping/constituency', requireAuthenticatedEmployee, async (req,
     return res.status(err.statusCode || 400).json({ error: err.message });
   }
 });
+
+router.get('/public/education', async (req, res) => {
+  try {
+    const data = await getPublicEducationDirectory({
+      districtId: req.query.districtId ? String(req.query.districtId) : '',
+      mandalId: req.query.mandalId ? String(req.query.mandalId) : '',
+      panchayatId: req.query.panchayatId ? String(req.query.panchayatId) : '',
+    });
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+router.get('/public/facilities', async (req, res) => {
+  try {
+    const data = await getPublicFacilitiesDirectory({
+      districtId: req.query.districtId ? String(req.query.districtId) : '',
+      mandalId: req.query.mandalId ? String(req.query.mandalId) : '',
+      panchayatId: req.query.panchayatId ? String(req.query.panchayatId) : '',
+    });
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/portal/education',
+  requireAuthenticatedEmployee,
+  uploadWebImage.array('photos', 10),
+  async (req, res) => {
+    try {
+      const record = await saveEducationFacilityRecord({
+        body: req.body || {},
+        files: req.files || [],
+        employee: req.employee,
+      });
+      return res.status(201).json({ record });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  }
+);
+
+router.get('/portal/facilities', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const records = await listEmployeeFacilities(req.employee, {
+      categoryKey: req.query.category ? String(req.query.category) : 'education',
+      search: req.query.search ? String(req.query.search) : '',
+    });
+    return res.json({ records });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/portal/facilities',
+  requireAuthenticatedEmployee,
+  uploadWebImage.array('photos', 10),
+  async (req, res) => {
+    try {
+      const record = await saveEmployeeFacilityRecord({
+        body: req.body || {},
+        files: req.files || [],
+        employee: req.employee,
+      });
+      return res.status(201).json({ record });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  }
+);
+
+router.delete(
+  '/portal/facilities/:categoryKey/:recordId',
+  requireAuthenticatedEmployee,
+  async (req, res) => {
+    try {
+      const result = await deleteEmployeeFacilityRecord(
+        req.params.categoryKey,
+        req.params.recordId,
+        req.employee
+      );
+      return res.json(result);
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  }
+);
 
 router.get('/portal/records/:moduleKey', requireAuthenticatedEmployee, async (req, res) => {
   try {
@@ -439,6 +541,88 @@ router.delete('/web-management/contacts/:itemId', requireAuthenticatedEmployee, 
     return res.json(result);
   } catch (err) {
     return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+/* ==================== ABOUT PANCHAYAT PROFILE (WEB MANAGEMENT & PUBLIC) ==================== */
+
+router.get('/public/about-panchayat', async (req, res) => {
+  try {
+    const data = await getPublicAboutPanchayatData({
+      districtId: req.query.districtId,
+      mandalId: req.query.mandalId,
+      panchayatId: req.query.panchayatId || req.query.villageId,
+    });
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.get('/web-management/about-panchayat', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const data = await getEmployeeAboutPanchayatData(req.employee, req.query || {});
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post('/web-management/about-panchayat', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const data = await saveEmployeeAboutPanchayatData(req.employee, req.body || {});
+    return res.json(data);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+const mapPinCache = new Map();
+
+/**
+ * Safely resolves the exact place coordinates & name embedded inside a Google Maps
+ * `https://www.google.com/maps/embed?pb=...` URL so the frontend can display a clean
+ * pin-only iframe at the exact place location (instead of Google's panned viewport center)
+ * without Google's large white address overlay card.
+ */
+router.get('/public/resolve-map-pin', async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl || !rawUrl.startsWith('https://www.google.com/maps/embed')) {
+      return res.status(400).json({ error: 'Valid Google Maps embed URL is required.' });
+    }
+
+    if (mapPinCache.has(rawUrl)) {
+      return res.json(mapPinCache.get(rawUrl));
+    }
+
+    const response = await fetch(rawUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    if (!response.ok) {
+      return res.status(502).json({ error: 'Failed to inspect Google Maps embed.' });
+    }
+
+    const html = await response.text();
+    // Matches: ["0x...:0x...","Full Place Address",[lat,lng],"cid"],"Place Title"
+    const exactMatch = html.match(
+      /\["0x[0-9a-f]+:0x[0-9a-f]+","[^"]*",\[(-?\d+\.\d+),(-?\d+\.\d+)\],"\d+"\]\s*(?:,"([^"]*)")?/i
+    );
+
+    if (!exactMatch) {
+      return res.json({ resolved: false });
+    }
+
+    const payload = {
+      resolved: true,
+      lat: Number(exactMatch[1]),
+      lng: Number(exactMatch[2]),
+      placeTitle: exactMatch[3] || '',
+    };
+    mapPinCache.set(rawUrl, payload);
+    return res.json(payload);
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Map pin resolution failed.' });
   }
 });
 

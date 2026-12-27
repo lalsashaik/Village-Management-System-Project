@@ -143,6 +143,12 @@ function getServiceAccountAuth() {
   });
 }
 
+function getServiceAccountDriveClient() {
+  const saAuth = getServiceAccountAuth();
+  if (!saAuth) return null;
+  return google.drive({ version: 'v3', auth: saAuth });
+}
+
 export function getAuthorizedDriveClient() {
   const authMode = serverConfig.drive.authMode;
 
@@ -211,6 +217,7 @@ export async function exchangeOAuthCodeForTokens(code) {
     connectedAccountEmail: email,
     connectedAccountName: displayName,
   });
+  fileMetaMemoryCache.clear();
 
   return {
     connected: true,
@@ -870,9 +877,26 @@ export async function uploadFileToDrive({
 
   if (res.data?.id) {
     fileMetaMemoryCache.set(res.data.id, { data: res.data, ts: Date.now() });
+    if (
+      appProperties?.visibility === 'public' &&
+      appProperties?.module !== 'employee_profile'
+    ) {
+      await drive.permissions
+        .create({
+          fileId: res.data.id,
+          requestBody: { role: 'reader', type: 'anyone' },
+          supportsAllDrives: true,
+        })
+        .catch(() => null);
+    }
   }
 
   return res.data;
+}
+
+export function isInvalidGrantError(err) {
+  const msg = String(err?.message || err?.response?.data?.error || '').toLowerCase();
+  return msg.includes('invalid_grant') || msg.includes('token has been expired or revoked');
 }
 
 export async function getDriveFileMetadata(driveFileId) {
@@ -882,14 +906,39 @@ export async function getDriveFileMetadata(driveFileId) {
   if (cached && Date.now() - cached.ts < 5 * 60 * 1000) {
     return cached.data;
   }
-  const drive = getAuthorizedDriveClient();
-  const res = await drive.files
-    .get({
+
+  const fetchMeta = async (driveClient) =>
+    driveClient.files.get({
       fileId: cleanId,
       fields: 'id, name, mimeType, size, trashed, appProperties',
       supportsAllDrives: true,
-    })
-    .catch(() => null);
+    });
+
+  let res = null;
+  try {
+    res = await fetchMeta(getAuthorizedDriveClient());
+  } catch (err) {
+    if (isInvalidGrantError(err)) {
+      const saDrive = serverConfig.drive.authMode !== 'service_account' ? getServiceAccountDriveClient() : null;
+      if (saDrive) {
+        try {
+          res = await fetchMeta(saDrive);
+        } catch {
+          res = null;
+        }
+      }
+      if (!res) {
+        const authErr = new Error(
+          'Google Drive OAuth token expired or revoked (invalid_grant). Reconnect Google Drive in Employee Portal -> Google Drive Storage.'
+        );
+        authErr.statusCode = 503;
+        throw authErr;
+      }
+    } else {
+      res = null;
+    }
+  }
+
   if (res?.data?.id) {
     fileMetaMemoryCache.set(cleanId, { data: res.data, ts: Date.now() });
     return res.data;
@@ -954,15 +1003,40 @@ export async function deleteFileFromDrive(driveFileId) {
 }
 
 export async function streamFileFromDrive(driveFileId, res, { fileName, mimeType, inline = true }) {
-  const drive = getAuthorizedDriveClient();
-  const driveResponse = await drive.files.get(
-    {
-      fileId: driveFileId,
-      alt: 'media',
-      supportsAllDrives: true,
-    },
-    { responseType: 'stream' }
-  );
+  const fetchStream = async (driveClient) =>
+    driveClient.files.get(
+      {
+        fileId: driveFileId,
+        alt: 'media',
+        supportsAllDrives: true,
+      },
+      { responseType: 'stream' }
+    );
+
+  let driveResponse;
+  try {
+    driveResponse = await fetchStream(getAuthorizedDriveClient());
+  } catch (err) {
+    if (isInvalidGrantError(err)) {
+      const saDrive = serverConfig.drive.authMode !== 'service_account' ? getServiceAccountDriveClient() : null;
+      if (saDrive) {
+        try {
+          driveResponse = await fetchStream(saDrive);
+        } catch {
+          driveResponse = null;
+        }
+      }
+      if (!driveResponse) {
+        const authErr = new Error(
+          'Google Drive OAuth token expired or revoked (invalid_grant). Reconnect Google Drive in Employee Portal -> Google Drive Storage.'
+        );
+        authErr.statusCode = 503;
+        throw authErr;
+      }
+    } else {
+      throw err;
+    }
+  }
 
   res.setHeader('Content-Type', mimeType || 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');

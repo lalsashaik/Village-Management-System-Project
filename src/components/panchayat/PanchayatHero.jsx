@@ -178,20 +178,15 @@ export function PanchayatHero({
     if (profile?.tickerMessage) {
       pushItem(profile.tickerMessage, profile.tickerMessageTe);
     }
-    (Array.isArray(notifications) ? notifications : []).slice(0, 4).forEach((n) => {
-      if (n?.title) {
-        pushItem(n.title, n.titleTe);
-      }
-    });
     if (items.length === 0) {
       items.push(
         isTelugu
-          ? `${panchayatName} డిజిటల్ పౌర సేవల పోర్టల్ — తాజా ప్రకటనలు మరియు సేవల కోసం శోధించండి.`
-          : `Welcome to ${panchayatName} Gram Panchayat Portal — Access Village Information, Citizen Services, Schemes & Notices.`
+          ? `${panchayatName} డిజిటల్ పౌర సేవల పోర్టల్ — తాజా సేవలు మరియు గ్రామ సమాచారం కోసం శోధించండి.`
+          : `Welcome to ${panchayatName} Gram Panchayat Portal — Access Village Information, Citizen Services & Schemes.`
       );
     }
     return items;
-  }, [profile?.tickerMessages, profile?.tickerMessage, profile?.tickerMessageTe, notifications, panchayatName, isTelugu, t]);
+  }, [profile?.tickerMessages, profile?.tickerMessage, profile?.tickerMessageTe, panchayatName, isTelugu, t]);
 
   const overviewItems = [
     { label: t('District'), value: districtName || '—', icon: MapPin },

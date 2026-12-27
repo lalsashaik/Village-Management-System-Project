@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, Compass, RefreshCw, X } from 'lucide-react';
 import { AndhraVillageBackdrop } from '../gateway/AndhraVillageBackdrop';
@@ -23,10 +23,19 @@ export function PanchayatPortalLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [moduleModal, setModuleModal] = useState(null);
+  const [routeTransitioning, setRouteTransitioning] = useState(false);
+  const prevPathRef = useRef(location.pathname);
   const { t } = useAutoTranslate();
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
+    if (prevPathRef.current !== location.pathname) {
+      prevPathRef.current = location.pathname;
+      setRouteTransitioning(true);
+      const timer = setTimeout(() => setRouteTransitioning(false), 240);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
   }, [location.pathname]);
 
   const { loading, error, isInvalidLocation, data, reload } = usePanchayatPortal(
@@ -35,7 +44,7 @@ export function PanchayatPortalLayout() {
     panchayatId
   );
 
-  const portalBaseUrl = `/public/portal/${encodeURIComponent(
+  const portalBaseUrl = `/public/${encodeURIComponent(
     districtId || ''
   )}/${encodeURIComponent(mandalId || '')}/${encodeURIComponent(panchayatId || '')}`;
 
@@ -74,6 +83,8 @@ export function PanchayatPortalLayout() {
       <main id="panchayat-main-content" className="relative z-10 flex-1">
         {loading ? (
           <Loading fullScreen label={t('Loading Panchayat Portal...')} />
+        ) : routeTransitioning ? (
+          <Loading fullScreen label={t('Loading Page...')} />
         ) : error || !data ? (
           <div className="flex flex-1 items-center justify-center px-4 py-16 sm:px-6 lg:px-8">
             <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white/95 p-8 text-center shadow-sm backdrop-blur-sm sm:p-10">
@@ -112,18 +123,20 @@ export function PanchayatPortalLayout() {
             </div>
           </div>
         ) : (
-          <Outlet
-            context={{
-              data,
-              district: locationContext.district,
-              mandal: locationContext.mandal,
-              panchayat: locationContext.panchayat,
-              portalBaseUrl,
-              reload,
-              handleChangeLocation,
-              openUpcomingModal: setModuleModal,
-            }}
-          />
+          <div key={location.pathname} className="vms-page-enter">
+            <Outlet
+              context={{
+                data,
+                district: locationContext.district,
+                mandal: locationContext.mandal,
+                panchayat: locationContext.panchayat,
+                portalBaseUrl,
+                reload,
+                handleChangeLocation,
+                openUpcomingModal: setModuleModal,
+              }}
+            />
+          </div>
         )}
       </main>
 

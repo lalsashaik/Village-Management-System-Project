@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, RefreshCw, Globe, Info } from 'lucide-react';
+import { Menu, X, RefreshCw, Globe, Info, ChevronDown } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { Button } from '../common/Button';
@@ -14,13 +14,22 @@ const PANCHAYAT_NAV_ITEMS = [
   { id: 'home', label: 'Home', targetSection: 'panchayat-hero', routeSuffix: '', implemented: true },
   { id: 'services', label: 'Services', routeSuffix: '/services', implemented: true },
   { id: 'schemes', label: 'Schemes', routeSuffix: '/schemes', implemented: true },
+  { id: 'downloads', label: 'Downloads', routeSuffix: '/downloads', implemented: true },
   { id: 'announcements', label: 'Announcements', routeSuffix: '/announcements', implemented: true },
   { id: 'administration', label: 'Administration', routeSuffix: '/administration', implemented: true },
   { id: 'staff', label: 'Staff Profiles', routeSuffix: '/staff', implemented: true },
-  { id: 'about', label: 'About Panchayat', targetSection: 'panchayat-overview', implemented: true },
-  { id: 'facilities', label: 'Facilities', targetSection: 'panchayat-quick-access', implemented: true },
-  { id: 'gallery', label: 'Gallery', targetSection: 'panchayat-gallery', implemented: true },
-  { id: 'contact', label: 'Contact', targetSection: 'panchayat-contacts', implemented: true },
+  { id: 'facilities', label: 'Facilities', routeSuffix: '/facilities', implemented: true },
+  { id: 'gallery', label: 'Gallery', routeSuffix: '/gallery', implemented: true },
+  {
+    id: 'about',
+    label: 'About',
+    implemented: true,
+    children: [
+      { id: 'about-panchayat', label: 'About Panchayat', routeSuffix: '/about-panchayat' },
+      { id: 'about-portal', label: 'About Mana Ooru Portal', routeSuffix: '/about-portal' },
+      { id: 'about-web-team', label: 'About Web Team', routeSuffix: '/web-team' },
+    ],
+  },
 ];
 
 export function PanchayatHeader({
@@ -32,11 +41,14 @@ export function PanchayatHeader({
   onSelectUpcomingSection,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileAboutOpen, setMobileAboutOpen] = useState(false);
+  const [openDropdownId, setOpenDropdownId] = useState(null);
   const [activeNavId, setActiveNavId] = useState('home');
   const [officials, setOfficials] = useState({
     chiefMinister: null,
     deputyChiefMinister: null,
   });
+  const dropdownRef = useRef(null);
   const { isPreviewNoticeActive } = useLanguage();
   const { t, isTelugu } = useAutoTranslate();
   const location = useLocation();
@@ -45,7 +57,7 @@ export function PanchayatHeader({
   const resolvedBaseUrl =
     portalBaseUrl ||
     (district && mandal && panchayat
-      ? `/public/portal/${encodeURIComponent(district.districtId)}/${encodeURIComponent(
+      ? `/public/${encodeURIComponent(district.districtId)}/${encodeURIComponent(
         mandal.mandalId
       )}/${encodeURIComponent(panchayat.panchayatId)}`
       : null);
@@ -58,6 +70,7 @@ export function PanchayatHeader({
     )
       setActiveNavId('services');
     else if (location.pathname.endsWith('/schemes')) setActiveNavId('schemes');
+    else if (location.pathname.endsWith('/downloads')) setActiveNavId('downloads');
     else if (
       location.pathname.includes('/announcements') ||
       location.pathname.includes('/news-events')
@@ -65,17 +78,38 @@ export function PanchayatHeader({
       setActiveNavId('announcements');
     else if (location.pathname.includes('/administration')) setActiveNavId('administration');
     else if (location.pathname.includes('/staff')) setActiveNavId('staff');
+    else if (location.pathname.includes('/facilities') || location.pathname.includes('/education')) setActiveNavId('facilities');
+    else if (location.pathname.endsWith('/gallery')) setActiveNavId('gallery');
+    else if (
+      location.pathname.endsWith('/about-panchayat') ||
+      location.pathname.endsWith('/about-portal') ||
+      location.pathname.endsWith('/web-team') ||
+      location.pathname.endsWith('/about')
+    )
+      setActiveNavId('about');
     else setActiveNavId('home');
+    setOpenDropdownId(null);
   }, [location.pathname]);
 
   useEffect(() => {
-    if (!mobileMenuOpen) return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+    const onPointerDown = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setOpenDropdownId(null);
+      }
     };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenDropdownId(null);
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMenuOpen]);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -109,8 +143,9 @@ export function PanchayatHeader({
     ? [districtTe, mandalTe, villageTe].filter(Boolean).join(' • ')
     : [district?.districtNameTe ? withSuffix(district.districtNameTe, 'జిల్లా') : district?.districtName, mandal?.mandalNameTe ? withSuffix(mandal.mandalNameTe, 'మండలం') : mandal?.mandalName, panchayat?.panchayatNameTe ? withSuffix(panchayat.panchayatNameTe, 'గ్రామం', 'గ్రామం') : panchayat?.panchayatName].filter(Boolean).join(' • ');
 
-  const handleNavItem = (item) => {
-    setActiveNavId(item.id);
+  const handleNavItem = (item, parentId = null) => {
+    setActiveNavId(parentId || item.id);
+    setOpenDropdownId(null);
     setMobileMenuOpen(false);
 
     if (item.routeSuffix !== undefined) {
@@ -258,9 +293,77 @@ export function PanchayatHeader({
         aria-label="Village portal navigation"
         className="hidden bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white lg:block"
       >
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-center gap-1 px-4 py-1.5 sm:px-6 lg:px-6">
+        <div
+          ref={dropdownRef}
+          className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-center gap-1 px-4 py-1.5 sm:px-6 lg:px-6"
+        >
           {PANCHAYAT_NAV_ITEMS.map((item) => {
             const isActive = activeNavId === item.id;
+            const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+            const isDropdownOpen = openDropdownId === item.id;
+
+            if (hasChildren) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId(item.id)}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={isDropdownOpen}
+                    onClick={() =>
+                      setOpenDropdownId((prev) => (prev === item.id ? null : item.id))
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                      isActive || isDropdownOpen
+                        ? 'bg-[#F59E0B] text-[#14532D] font-bold shadow-sm'
+                        : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    <span>{t(item.label)}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        isDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {isDropdownOpen && (
+                    <div
+                      role="menu"
+                      aria-label={t(item.label)}
+                      className="absolute right-0 top-full z-50 w-56 pt-1.5"
+                    >
+                      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-xl ring-1 ring-black/5">
+                        {item.children.map((child) => {
+                          const isChildActive = location.pathname.endsWith(child.routeSuffix);
+                          return (
+                            <button
+                              key={child.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleNavItem(child, item.id)}
+                              className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                                isChildActive
+                                  ? 'bg-emerald-50 font-bold text-[#14532D]'
+                                  : 'text-[#1E293B] hover:bg-emerald-50/70 hover:text-[#166534]'
+                              }`}
+                            >
+                              <span>{t(child.label)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
             return (
               <button
                 key={item.id}
@@ -297,6 +400,55 @@ export function PanchayatHeader({
           <nav aria-label="Mobile portal navigation" className="grid grid-cols-1 gap-1 sm:grid-cols-2">
             {PANCHAYAT_NAV_ITEMS.map((item) => {
               const isActive = activeNavId === item.id;
+              const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+
+              if (hasChildren) {
+                return (
+                  <div key={item.id} className="sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={() => setMobileAboutOpen((prev) => !prev)}
+                      aria-expanded={mobileAboutOpen}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-semibold transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-emerald-50 text-[#166534] ring-1 ring-[#166534]/20'
+                          : 'text-[#1E293B] hover:bg-emerald-50/60 hover:text-[#166534]'
+                      }`}
+                    >
+                      <span>{t(item.label)}</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-200 ${
+                          mobileAboutOpen ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    {mobileAboutOpen && (
+                      <div className="mt-1 space-y-1 border-l-2 border-[#166534]/25 pl-3 ml-3">
+                        {item.children.map((child) => {
+                          const isChildActive = location.pathname.endsWith(child.routeSuffix);
+                          return (
+                            <button
+                              key={child.id}
+                              type="button"
+                              onClick={() => handleNavItem(child, item.id)}
+                              className={`flex w-full items-center rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                                isChildActive
+                                  ? 'bg-emerald-50 font-bold text-[#166534]'
+                                  : 'text-[#475569] hover:bg-emerald-50/60 hover:text-[#166534]'
+                              }`}
+                            >
+                              {t(child.label)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
               return (
                 <button
                   key={item.id}

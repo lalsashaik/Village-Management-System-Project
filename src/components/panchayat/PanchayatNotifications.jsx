@@ -1,33 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BellOff,
-  Calendar,
-  Paperclip,
-  Tag,
   ArrowRight,
-  X,
+  BellOff,
+  FileText,
+  Megaphone,
+  Pin,
+  Sparkles,
 } from 'lucide-react';
-import { SectionTitle } from '../common/SectionTitle';
+import { useNavigate } from 'react-router-dom';
+import newBadgeGif from '../../assets/images/new-badge.gif';
 import { Button } from '../common/Button';
-import { CategoryFilterButton } from '../common/CategoryFilterButton';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
-
-const PANCHAYAT_NOTIFICATION_CATEGORIES = [
-  'All',
-  'General',
-  'Panchayat',
-  'Village Development',
-  'Education',
-  'Agriculture',
-  'Horticulture',
-  'Animal Husbandry',
-  'Welfare',
-  'Emergency',
-  'Government Scheme',
-  'Tender',
-];
-
-const PAGE_SIZE = 6;
 
 function formatDateLabel(dateValue) {
   if (!dateValue) return 'Published';
@@ -40,27 +23,167 @@ function formatDateLabel(dateValue) {
   });
 }
 
+function parseCalendarParts(dateValue) {
+  const ts = dateValue ? Date.parse(dateValue) : Number.NaN;
+  if (Number.isNaN(ts)) {
+    return { month: 'NOTICE', day: '—', year: '2026', dateKey: '', ts: 0 };
+  }
+  const d = new Date(ts);
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = d.toLocaleDateString('en-IN', { month: 'short' }).toUpperCase();
+  const year = String(d.getFullYear());
+  const dateKey = `${year}-${String(d.getMonth() + 1).padStart(2, '0')}-${day}`;
+  return { month, day, year, dateKey, ts };
+}
+
 export function PanchayatNotifications({
   notifications = [],
+  newsEvents = [],
+  aboutHighlights = '',
   panchayatName,
+  portalBaseUrl = '',
   isLoading = false,
 }) {
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [activeNotification, setActiveNotification] = useState(null);
+  const [pauseAutoScroll, setPauseAutoScroll] = useState(false);
+  const [scrollMetrics, setScrollMetrics] = useState({ boxHeight: 290, duration: 15 });
+  const viewportRef = useRef(null);
+  const trackRef = useRef(null);
+  const navigate = useNavigate();
   const { t } = useAutoTranslate();
 
-  const filtered = useMemo(() => {
-    if (selectedCategory === 'All') return notifications;
-    return notifications.filter(
-      (n) =>
-        String(n.category || '').toLowerCase() ===
-        selectedCategory.toLowerCase()
-    );
-  }, [notifications, selectedCategory]);
+  const resolvePdfUrl = (item) => {
+    const firstDoc = item?.attachments?.documents?.[0];
+    if (firstDoc?.publicUrl) return firstDoc.publicUrl;
+    if (firstDoc?.fileId) return `/api/drive/public/media/${encodeURIComponent(firstDoc.fileId)}`;
+    if (Array.isArray(item?.attachments)) {
+      const legacyDoc = item.attachments.find((a) => a?.publicUrl || a?.fileId);
+      if (legacyDoc?.publicUrl) return legacyDoc.publicUrl;
+      if (legacyDoc?.fileId) return `/api/drive/public/media/${encodeURIComponent(legacyDoc.fileId)}`;
+    }
+    return item?.attachmentUrl || null;
+  };
 
-  const visibleItems = filtered.slice(0, visibleCount);
-  const hasMore = filtered.length > visibleCount;
+  const handleHomepageAnnouncementClick = (item) => {
+    const linkUrl = String(item?.externalUrl || '').trim();
+    const pdfUrl = resolvePdfUrl(item);
+    const hasDescription = Boolean(String(item?.description || '').trim());
+    const recId = item?.recordId || item?.notificationId;
+
+    // Text-only announcement with no description, no link, and no PDF -> do not respond
+    if (!hasDescription && !linkUrl && !pdfUrl) {
+      return;
+    }
+
+    if (pdfUrl) {
+      window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    if (linkUrl) {
+      window.open(linkUrl, '_blank', 'noopener,noreferrer');
+    }
+
+    if (hasDescription && recId) {
+      const targetUrl = portalBaseUrl
+        ? `${portalBaseUrl}/announcements/${encodeURIComponent(recId)}`
+        : `/public/announcements/${encodeURIComponent(recId)}`;
+      navigate(targetUrl);
+    }
+  };
+
+  const sortedAnnouncements = useMemo(() => {
+    return [...notifications].sort(
+      (a, b) =>
+        (Date.parse(b.publishedAt || b.createdAt || 0) || 0) -
+        (Date.parse(a.publishedAt || a.createdAt || 0) || 0)
+    );
+  }, [notifications]);
+
+  // Display ONLY latest 6 unique announcements (no duplicated rows)
+  const latestSixAnnouncements = sortedAnnouncements.slice(0, 6);
+
+  const newestParts = useMemo(
+    () =>
+      latestSixAnnouncements.length > 0
+        ? parseCalendarParts(
+            latestSixAnnouncements[0].publishedAt || latestSixAnnouncements[0].createdAt
+          )
+        : { dateKey: '', ts: 0 },
+    [latestSixAnnouncements]
+  );
+
+  // Measure viewport and track heights so announcements scroll cleanly from bottom until 100% leaves top
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    const track = trackRef.current;
+    if (!viewport || !track) return undefined;
+
+    const updateMetrics = () => {
+      const boxHeight = Math.max(200, Math.round(viewport.clientHeight || 290));
+      const trackHeight = Math.max(80, Math.round(track.scrollHeight || 160));
+      const duration = Math.max(10, Number(((boxHeight + trackHeight) / 34).toFixed(1)));
+      setScrollMetrics({ boxHeight, duration });
+    };
+
+    updateMetrics();
+
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(updateMetrics);
+      observer.observe(viewport);
+      observer.observe(track);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateMetrics);
+    return () => window.removeEventListener('resize', updateMetrics);
+  }, [latestSixAnnouncements.length, isLoading]);
+
+  // Right column: Village Spotlight & Important Reminders (Meeting highlights, Gram Sabha, Emergency & Important Notices)
+  const highlightsList = useMemo(() => {
+    const list = [];
+    const seen = new Set();
+
+    const pushHighlight = (item, badge) => {
+      const id = item.recordId || item.notificationId || item.title;
+      if (!item?.title || seen.has(id)) return;
+      seen.add(id);
+      list.push({ ...item, _highlightBadge: badge });
+    };
+
+    // 1. Important / Emergency / Meeting announcements first
+    notifications
+      .filter(
+        (n) =>
+          n?.isImportant ||
+          /emergency|meeting|gram sabha|important/i.test(
+            `${n?.category || ''} ${n?.title || ''}`
+          )
+      )
+      .forEach((n) => pushHighlight(n, n.category || 'Important Notice'));
+
+    // 2. Latest published News & Events (Gram Sabha, Public Meetings, Programmes)
+    (Array.isArray(newsEvents) ? newsEvents : []).slice(0, 6).forEach((ev) => {
+      pushHighlight(ev, ev.category || 'Meeting & Event');
+    });
+
+    // 3. Optional About Panchayat Highlights note if configured
+    if (aboutHighlights && String(aboutHighlights).trim()) {
+      pushHighlight(
+        {
+          notificationId: 'panchayat-about-highlight',
+          title: `${panchayatName || 'Panchayat'} Key Highlights`,
+          description: String(aboutHighlights).trim(),
+          publishedAt: null,
+        },
+        'Village Highlight'
+      );
+    }
+
+    return list.slice(0, 6);
+  }, [notifications, newsEvents, aboutHighlights, panchayatName]);
+
+  const announcementsRoute = portalBaseUrl
+    ? `${portalBaseUrl}/announcements`
+    : '/public/announcements';
 
   return (
     <section
@@ -68,214 +191,277 @@ export function PanchayatNotifications({
       className="scroll-mt-24 border-b border-emerald-900/10 bg-transparent py-6 sm:py-8"
     >
       <div className="mx-auto max-w-[1440px] px-3 sm:px-5 lg:px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <SectionTitle
-            align="left"
-            eyebrow={t('Public Notices')}
-            title={t('Latest Notifications & Updates')}
-            description={t(
-              `Published announcements, circulars, and notices for ${
-                panchayatName || 'this Panchayat'
-              }.`
-            )}
-          />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* LEFT COLUMN: Latest Announcements (Fixed Height + Left Calendar Date Tile + Vertical Scroll) */}
+          <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm h-[360px] lg:col-span-7 lg:h-[420px]">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-100 bg-emerald-50 text-[#166534]">
+                  <Megaphone className="h-4.5 w-4.5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                    {t('Announcements')}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {t(`Latest 6 official announcements & notices for ${panchayatName || 'this Panchayat'}.`)}
+                  </p>
+                </div>
+              </div>
 
-          <CategoryFilterButton
-            label="Filter"
-            options={PANCHAYAT_NOTIFICATION_CATEGORIES}
-            selectedValue={selectedCategory}
-            onChange={(category) => {
-              setSelectedCategory(category);
-              setVisibleCount(PAGE_SIZE);
-            }}
-            translate={t}
-          />
-        </div>
-
-        {/* Loading Skeleton */}
-        {isLoading ? (
-          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((n) => (
-              <div
-                key={n}
-                className="h-44 animate-pulse rounded-2xl border border-[#E2E8F0] bg-white p-6"
-              />
-            ))}
-          </div>
-        ) : visibleItems.length === 0 ? (
-          <div className="mt-8 rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center sm:p-10">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-[#64748B]">
-              <BellOff className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <h3 className="mt-4 text-lg font-bold text-[#1E293B]">
-              {t('No Published Notifications Yet')}
-              {selectedCategory !== 'All' ? ` (${t(selectedCategory)})` : ''}
-            </h3>
-            <p className="mx-auto mt-2 max-w-md text-sm text-[#64748B]">
-              {t(
-                `There are currently no active public notifications published for ${
-                  panchayatName || 'this Panchayat'
-                }.`
-              )}
-            </p>
-            {selectedCategory !== 'All' && (
-              <div className="mt-5">
+              <div className="flex items-center gap-2">
                 <Button
-                  variant="secondary"
+                  variant="primary"
                   size="sm"
-                  onClick={() => setSelectedCategory('All')}
+                  rightIcon={ArrowRight}
+                  onClick={() => navigate(announcementsRoute)}
                 >
-                  {t('All')}
+                  {t('View All')}
                 </Button>
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="mt-4 flex-1 min-h-0 space-y-2.5 overflow-hidden">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="h-20 animate-pulse rounded-xl border border-slate-200 bg-slate-50"
+                  />
+                ))}
+              </div>
+            ) : latestSixAnnouncements.length === 0 ? (
+              <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center">
+                <BellOff className="h-8 w-8 text-slate-400" aria-hidden="true" />
+                <h3 className="mt-3 text-sm font-bold text-slate-800">
+                  {t('No Published Announcements Yet')}
+                </h3>
+                <p className="mt-1 max-w-sm text-xs text-slate-500">
+                  {t('Published official announcements and circulars will appear here automatically.')}
+                </p>
+              </div>
+            ) : (
+              <div
+                ref={viewportRef}
+                onMouseEnter={() => setPauseAutoScroll(true)}
+                onMouseLeave={() => setPauseAutoScroll(false)}
+                onTouchStart={() => setPauseAutoScroll(true)}
+                onTouchEnd={() => setPauseAutoScroll(false)}
+                className="relative mt-3.5 flex-1 min-h-0 overflow-hidden"
+                style={{
+                  '--vms-box-h': `${scrollMetrics.boxHeight}px`,
+                  '--vms-scroll-duration': `${scrollMetrics.duration}s`,
+                  maskImage:
+                    'linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%)',
+                  WebkitMaskImage:
+                    'linear-gradient(to bottom, transparent 0%, #000 4%, #000 96%, transparent 100%)',
+                }}
+              >
+                <div
+                  ref={trackRef}
+                  className="vms-vertical-cycle-track space-y-2.5 py-0.5"
+                  style={{
+                    animationPlayState: pauseAutoScroll ? 'paused' : 'running',
+                  }}
+                >
+                  {latestSixAnnouncements.map((item, idx) => {
+                  const linkUrl = String(item?.externalUrl || '').trim();
+                  const linkLabel = String(item?.externalLinkLabel || '').trim();
+                  const pdfUrl = resolvePdfUrl(item);
+                  const hasDescription = Boolean(String(item?.description || '').trim());
+                  const recId = item?.recordId || item?.notificationId;
+                  const detailUrl =
+                    hasDescription && recId
+                      ? portalBaseUrl
+                        ? `${portalBaseUrl}/announcements/${encodeURIComponent(recId)}`
+                        : `/public/announcements/${encodeURIComponent(recId)}`
+                      : null;
+
+                  const dateParts = parseCalendarParts(item.publishedAt || item.createdAt);
+                  const isNewNotification =
+                    idx < 2 ||
+                    (newestParts.dateKey && dateParts.dateKey === newestParts.dateKey) ||
+                    (newestParts.ts > 0 &&
+                      dateParts.ts > 0 &&
+                      Math.abs(dateParts.ts - newestParts.ts) < 60_000);
+
+                  const handleCardClick = () => {
+                    if (pdfUrl) {
+                      window.open(pdfUrl, '_blank', 'noopener,noreferrer');
+                    }
+                    if (detailUrl) {
+                      navigate(detailUrl);
+                    }
+                  };
+
+                  const cardInteractive = Boolean(pdfUrl || detailUrl);
+
+                  return (
+                    <article
+                      key={item.notificationId || item.recordId || idx}
+                      onClick={cardInteractive ? handleCardClick : undefined}
+                      className={`group flex min-h-[48px] items-center gap-3 rounded-xl border border-slate-200/90 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 ${
+                        cardInteractive
+                          ? 'cursor-pointer hover:border-emerald-300 hover:bg-emerald-50/25 hover:shadow-sm'
+                          : 'cursor-default hover:border-slate-300/90'
+                      }`}
+                    >
+                      {/* Left Side Compact 3-Tier Calendar Badge: Month Top, Date Middle, Year Bottom */}
+                      <div
+                        className="flex w-[46px] shrink-0 flex-col overflow-hidden rounded-lg border border-slate-200/90 bg-white text-center shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                        aria-label={`Published ${dateParts.day} ${dateParts.month} ${dateParts.year}`}
+                      >
+                        <div className="border-b border-emerald-100/90 bg-emerald-50 py-[2px] text-[8.5px] font-extrabold uppercase tracking-[0.12em] text-[#166534]">
+                          {dateParts.month}
+                        </div>
+                        <div className="bg-white py-[3px] text-[15px] font-extrabold leading-none tracking-tight text-slate-900">
+                          {dateParts.day}
+                        </div>
+                        <div className="border-t border-slate-100 bg-slate-50 py-[1.5px] text-[8.5px] font-semibold tracking-wider text-slate-500">
+                          {dateParts.year}
+                        </div>
+                      </div>
+
+                      {/* Right Side Notification Title + Starburst "NEW" GIF + Optional Link Label / PDF Cue */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {linkUrl && !linkLabel ? (
+                            <a
+                              href={linkUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-[14px] font-semibold leading-snug text-red-600 transition-colors hover:text-red-700 hover:underline"
+                            >
+                              {t(item.title, item.titleTe)}
+                            </a>
+                          ) : (
+                            <h3
+                              className={`text-[14px] font-semibold leading-snug text-slate-800 transition-colors ${
+                                cardInteractive ? 'group-hover:text-[#166534]' : ''
+                              }`}
+                            >
+                              {t(item.title, item.titleTe)}
+                            </h3>
+                          )}
+
+                          {isNewNotification && (
+                            <img
+                              src={newBadgeGif}
+                              alt="NEW"
+                              className="inline-block h-4.5 w-auto shrink-0 select-none"
+                            />
+                          )}
+                        </div>
+
+                        {(pdfUrl || (linkUrl && linkLabel)) && (
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            {pdfUrl && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200/80 bg-emerald-50/70 px-2 py-0.5 text-[10px] font-semibold text-[#166534]">
+                                <FileText className="h-3 w-3" aria-hidden="true" />
+                                PDF Notice
+                              </span>
+                            )}
+                            {linkUrl && linkLabel && (
+                              <a
+                                href={linkUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="text-[11px] font-semibold text-red-600 transition-colors hover:text-red-700 hover:underline"
+                              >
+                                {linkLabel}
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+                </div>
               </div>
             )}
           </div>
-        ) : (
-          <>
-            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {visibleItems.map((item) => {
-                const hasAttachment = Boolean(
-                  item.attachmentUrl ||
-                    (Array.isArray(item.attachments) && item.attachments.length > 0)
-                );
-                const isEmergency =
-                  String(item.category || '').toLowerCase() === 'emergency';
 
-                return (
-                  <article
-                    key={item.notificationId}
-                    className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xs transition-all hover:border-[#166534]/35 hover:shadow-md"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${
-                            isEmergency
-                              ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
-                              : 'bg-emerald-50 text-[#166534] ring-1 ring-[#166534]/20'
-                          }`}
-                        >
-                          <Tag className="h-3 w-3" aria-hidden="true" />
-                          {t(item.category || 'General')}
+          {/* RIGHT COLUMN: Key Highlights & Important Reminders (Desktop equals Announcements height; Mobile auto-sizes to content) */}
+          <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm h-auto lg:col-span-5 lg:h-[420px]">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-200/80 bg-amber-50 text-[#D97706]">
+                  <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                    {t('Key Highlights & Reminders')}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {t('Meeting highlights, Gram Sabha dates & important notices to remember.')}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="mt-4 space-y-2.5">
+                {[1, 2].map((n) => (
+                  <div
+                    key={n}
+                    className="h-24 animate-pulse rounded-xl border border-amber-200/60 bg-slate-50"
+                  />
+                ))}
+              </div>
+            ) : highlightsList.length === 0 ? (
+              <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-amber-300/80 bg-amber-50/25 p-8 text-center">
+                <Pin className="h-7 w-7 text-[#D97706]" aria-hidden="true" />
+                <h3 className="mt-3 text-sm font-bold text-slate-800">
+                  {t('No Highlights Pinned Yet')}
+                </h3>
+                <p className="mt-1 max-w-xs text-xs text-slate-500">
+                  {t('Gram Sabha meeting highlights and key citizen reminders published by staff will appear here.')}
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3.5 flex-1 min-h-0 space-y-2.5 overflow-y-auto pr-1">
+                {highlightsList.map((item, idx) => {
+                  const linkUrl = String(item?.externalUrl || '').trim();
+                  const pdfUrl = resolvePdfUrl(item);
+                  const hasDescription = Boolean(String(item?.description || '').trim());
+                  const isInteractive = hasDescription || Boolean(linkUrl) || Boolean(pdfUrl);
+
+                  return (
+                    <article
+                      key={item.recordId || item.notificationId || idx}
+                      onClick={isInteractive ? () => handleHomepageAnnouncementClick(item) : undefined}
+                      className={`group rounded-xl border border-amber-200/80 bg-amber-50/25 px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 ${
+                        isInteractive
+                          ? 'cursor-pointer hover:border-amber-300 hover:bg-amber-50/50 hover:shadow-sm'
+                          : 'cursor-default'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-100/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">
+                          <Pin className="h-3 w-3 text-[#D97706]" aria-hidden="true" />
+                          {t(item._highlightBadge || 'Highlight')}
                         </span>
-
-                        {hasAttachment && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
-                            <Paperclip className="h-3 w-3" aria-hidden="true" />
-                            {t('Attachment')}
+                        {(item.eventDate || item.publishedAt) && (
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {formatDateLabel(item.eventDate || item.publishedAt)}
                           </span>
                         )}
                       </div>
 
-                      <h3 className="mt-3 text-base font-bold text-[#1E293B]">
+                      <h3 className="mt-2 text-[14px] font-semibold leading-snug text-slate-800 group-hover:text-[#166534]">
                         {t(item.title, item.titleTe)}
                       </h3>
-
-                      <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
-                        <Calendar className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden="true" />
-                        <span>{formatDateLabel(item.publishedAt)}</span>
-                      </p>
-
-                      <p className="mt-2.5 line-clamp-3 text-sm leading-relaxed text-[#64748B]">
-                        {t(item.description, item.descriptionTe)}
-                      </p>
-                    </div>
-
-                    <div className="mt-5 border-t border-[#E2E8F0]/80 pt-3">
-                      <button
-                        type="button"
-                        onClick={() => setActiveNotification(item)}
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#166534] hover:text-[#14532D] cursor-pointer"
-                      >
-                        <span>{t('View Details')}</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-
-            {hasMore && (
-              <div className="mt-8 flex justify-center">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
-                >
-                  {t('Load More Updates')}
-                </Button>
+                    </article>
+                  );
+                })}
               </div>
             )}
-          </>
-        )}
-      </div>
-
-      {/* Notification Details Modal */}
-      {activeNotification && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="panchayat-notif-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#166534]">
-                  {t(activeNotification.category || 'General')}
-                </span>
-                <h3
-                  id="panchayat-notif-modal-title"
-                  className="mt-2 text-lg font-bold text-[#1E293B]"
-                >
-                  {t(activeNotification.title, activeNotification.titleTe)}
-                </h3>
-                <p className="mt-1 text-xs font-medium text-[#64748B]">
-                  {t('Published')}: {formatDateLabel(activeNotification.publishedAt)}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setActiveNotification(null)}
-                className="rounded-lg p-1.5 text-[#64748B] hover:bg-slate-100 hover:text-[#1E293B] cursor-pointer"
-                aria-label="Close notification details"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-[#64748B]">
-              {t(activeNotification.description, activeNotification.descriptionTe)}
-            </p>
-
-            {activeNotification.attachmentUrl && (
-              <div className="mt-4">
-                <a
-                  href={activeNotification.attachmentUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#166534] underline-offset-4 hover:underline"
-                >
-                  <Paperclip className="h-4 w-4" aria-hidden="true" />
-                  <span>Open Attachment</span>
-                </a>
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end">
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setActiveNotification(null)}
-              >
-                Close
-              </Button>
-            </div>
           </div>
         </div>
-      )}
+      </div>
     </section>
   );
 }

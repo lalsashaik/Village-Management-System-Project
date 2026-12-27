@@ -61,7 +61,7 @@ export function LocationSelector({ showSummaryCard = true, variant = 'default' }
         return;
       }
 
-      const targetUrl = `/public/portal/${encodeURIComponent(
+      const targetUrl = `/public/${encodeURIComponent(
         check.district.districtId
       )}/${encodeURIComponent(check.mandal.mandalId)}/${encodeURIComponent(
         check.panchayat.panchayatId

@@ -1,5 +1,4 @@
 import {
-  Info,
   FileCheck2,
   Award,
   Megaphone,
@@ -12,9 +11,6 @@ import {
   Trees,
   HeartHandshake,
   Network,
-  BellRing,
-  Newspaper,
-  Images,
   ArrowRight,
   Clock,
 } from 'lucide-react';
@@ -56,15 +52,6 @@ const QUICK_ACCESS_CARDS = [
     available: true,
   },
   {
-    id: 'panchayat-information',
-    title: 'Panchayat Information',
-    description: 'Overview, location details, office address, and verified metadata.',
-    icon: Info,
-    actionType: 'scroll',
-    target: 'panchayat-overview',
-    available: true,
-  },
-  {
     id: 'panchayat-administration',
     title: 'Panchayat Administration',
     description: 'Higher, District, Mandal & Village Administration plus historical lists.',
@@ -85,17 +72,19 @@ const QUICK_ACCESS_CARDS = [
   {
     id: 'schools-education',
     title: 'Schools & Education',
-    description: 'Local schools, anganwadi centers, and public learning facilities.',
+    description: 'Village schools with photo gallery, public libraries, anganwadis & education facilities.',
     icon: GraduationCap,
-    actionType: 'coming-soon',
-    available: false,
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=education',
+    available: true,
   },
   {
     id: 'infrastructure',
     title: 'Infrastructure',
     description: 'Public roads, community halls, street lights, and civic works.',
     icon: Building2,
-    actionType: 'facilities',
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=infrastructure',
     available: true,
   },
   {
@@ -103,32 +92,36 @@ const QUICK_ACCESS_CARDS = [
     title: 'Water Resources',
     description: 'Drinking water supply, tanks, canals, and local water projects.',
     icon: Droplets,
-    actionType: 'coming-soon',
-    available: false,
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=water_resources',
+    available: true,
   },
   {
     id: 'agriculture',
     title: 'Agriculture',
     description: 'Crop advisories, Rythu Bharosa Kendra info, and seasonal updates.',
     icon: Sprout,
-    actionType: 'coming-soon',
-    available: false,
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=agriculture',
+    available: true,
   },
   {
     id: 'horticulture',
     title: 'Horticulture',
     description: 'Plantation support, nurseries, and micro-irrigation guidance.',
     icon: Trees,
-    actionType: 'coming-soon',
-    available: false,
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=horticulture',
+    available: true,
   },
   {
     id: 'animal-husbandry',
     title: 'Animal Husbandry',
     description: 'Veterinary services, livestock support, and vaccination drives.',
     icon: HeartHandshake,
-    actionType: 'coming-soon',
-    available: false,
+    actionType: 'portal-subroute',
+    subRoute: '/facilities?category=animal_husbandry',
+    available: true,
   },
   {
     id: 'government-departments',
@@ -137,24 +130,6 @@ const QUICK_ACCESS_CARDS = [
     icon: Network,
     actionType: 'route',
     target: '/public/departments',
-    available: true,
-  },
-  {
-    id: 'notifications',
-    title: 'Announcements & News',
-    description: 'Official announcements, village development news, Gram Sabha updates, and emergency notices.',
-    icon: BellRing,
-    actionType: 'portal-subroute',
-    subRoute: '/announcements',
-    available: true,
-  },
-  {
-    id: 'photo-gallery',
-    title: 'Photo Gallery',
-    description: 'Approved Panchayat photographs and community highlights.',
-    icon: Images,
-    actionType: 'scroll',
-    target: 'panchayat-gallery',
     available: true,
   },
 ];
@@ -202,7 +177,7 @@ export function PanchayatQuickAccess({
   return (
     <section
       id="panchayat-quick-access"
-      className="scroll-mt-24 border-b border-emerald-900/10 bg-transparent py-6 sm:py-8"
+      className="scroll-mt-24 border-b border-emerald-900/10 bg-transparent py-5 sm:py-8"
     >
       <div className="mx-auto max-w-[1440px] px-3 sm:px-5 lg:px-6">
         <SectionTitle
@@ -213,7 +188,7 @@ export function PanchayatQuickAccess({
           )}
         />
 
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:mt-6 sm:gap-4 lg:grid-cols-4">
           {QUICK_ACCESS_CARDS.map((card, idx) => {
             const IconComp = card.icon;
             const isFacilitiesWithoutData =
@@ -223,33 +198,45 @@ export function PanchayatQuickAccess({
             return (
               <Reveal key={card.id} delay={(idx % 4) * 65} variant="scale">
               <article
-                className="group flex h-full flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#166534]/35 hover:shadow-lg"
+                role="button"
+                tabIndex={0}
+                onClick={() => handleCardAction(card)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleCardAction(card);
+                  }
+                }}
+                className="group flex h-full flex-col items-center justify-center rounded-2xl border border-[#E2E8F0] bg-white p-3.5 text-center shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#166534]/35 hover:shadow-lg sm:items-stretch sm:justify-between sm:p-5 sm:text-left cursor-pointer"
               >
-                <div>
+                <div className="flex flex-col items-center sm:block">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] transition-colors group-hover:bg-[#166534] group-hover:text-white">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] transition-colors group-hover:bg-[#166534] group-hover:text-white sm:h-11 sm:w-11">
                       <IconComp className="h-5 w-5" aria-hidden="true" />
                     </div>
                     {showComingSoonBadge && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">
+                      <span className="hidden items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900 sm:inline-flex">
                         <Clock className="h-3 w-3 text-[#F59E0B]" aria-hidden="true" />
                         {t('Coming Soon')}
                       </span>
                     )}
                   </div>
 
-                  <h3 className="mt-4 text-base font-bold text-[#1E293B] group-hover:text-[#166534]">
+                  <h3 className="mt-2.5 text-xs font-bold leading-snug text-[#1E293B] group-hover:text-[#166534] sm:mt-4 sm:text-base">
                     {t(card.title)}
                   </h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#64748B] sm:text-sm">
+                  <p className="mt-1.5 hidden text-xs leading-relaxed text-[#64748B] sm:block sm:text-sm">
                     {t(card.description)}
                   </p>
                 </div>
 
-                <div className="mt-4 border-t border-[#E2E8F0]/80 pt-3">
+                <div className="mt-4 hidden border-t border-[#E2E8F0]/80 pt-3 sm:block">
                   <button
                     type="button"
-                    onClick={() => handleCardAction(card)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCardAction(card);
+                    }}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#166534] transition-colors hover:text-[#14532D] sm:text-sm cursor-pointer"
                   >
                     <span>

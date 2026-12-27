@@ -54,7 +54,7 @@ export function HomePage() {
           variant="secondary"
           size="sm"
           leftIcon={ShieldCheck}
-          to="/employee"
+          to="/portal"
           className="border-[#166534]/25 bg-white/90 text-[#14532D] shadow-xs backdrop-blur-xs hover:bg-[#166534] hover:text-white"
         >
           Employee Portal

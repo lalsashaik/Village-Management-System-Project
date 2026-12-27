@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar,
   Download,
+  ExternalLink,
   FileText,
   MapPin,
 } from 'lucide-react';
@@ -149,9 +150,11 @@ export function AnnouncementDetailPage() {
           </div>
         </div>
 
-        <div className="mt-6 whitespace-pre-line text-base leading-relaxed text-[#334155]">
-          {item.description}
-        </div>
+        {item.description && (
+          <div className="mt-6 whitespace-pre-line text-base leading-relaxed text-[#334155]">
+            {item.description}
+          </div>
+        )}
 
         {/* Supporting Images */}
         {images.length > 0 && (
@@ -172,6 +175,24 @@ export function AnnouncementDetailPage() {
                   <p className="px-3 py-2 text-xs font-medium text-[#475569]">{img.fileName}</p>
                 </div>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* Official External Link Attachment */}
+        {item.externalUrl && (
+          <section className="mt-8 border-t border-[#E2E8F0] pt-6">
+            <h2 className="text-base font-bold text-[#1E293B]">Official External Link</h2>
+            <div className="mt-3">
+              <a
+                href={item.externalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#0B4EA2]/30 bg-sky-50 px-4 py-3 text-sm font-semibold text-[#0B4EA2] transition-colors hover:bg-sky-100"
+              >
+                <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{item.externalLinkLabel || item.externalUrl}</span>
+              </a>
             </div>
           </section>
         )}
@@ -198,22 +219,6 @@ export function AnnouncementDetailPage() {
               ))}
             </div>
           </section>
-        )}
-
-        {(item.publishedByName || item.uploadedByName) && (
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-4 text-xs text-[#64748B]">
-            <span>
-              Published by:{' '}
-              <strong className="text-[#1E293B]">
-                {item.publishedByName || item.uploadedByName}
-              </strong>
-              {(item.publishedByEmployeeId || item.uploadedByEmployeeId) && (
-                <span className="ml-1.5 font-mono text-[#166534]">
-                  (ID: {item.publishedByEmployeeId || item.uploadedByEmployeeId})
-                </span>
-              )}
-            </span>
-          </div>
         )}
       </div>
     </article>

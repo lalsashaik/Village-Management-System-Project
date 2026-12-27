@@ -4,7 +4,6 @@ import { X, Building2 } from 'lucide-react';
 import { PanchayatHero } from '../../components/panchayat/PanchayatHero';
 import { PanchayatQuickAccess } from '../../components/panchayat/PanchayatQuickAccess';
 import { PanchayatGallery } from '../../components/panchayat/PanchayatGallery';
-import { PanchayatOverview } from '../../components/panchayat/PanchayatOverview';
 import { PanchayatNotifications } from '../../components/panchayat/PanchayatNotifications';
 import { PanchayatContacts } from '../../components/panchayat/PanchayatContacts';
 import { Button } from '../../components/common/Button';
@@ -21,9 +20,10 @@ export function PanchayatPortalPage() {
     gallery,
     villageGallery = [],
     notifications,
+    newsEvents = [],
+    aboutHighlights = '',
     contacts,
     facilities,
-    webPages,
   } = data;
 
   const {
@@ -31,9 +31,6 @@ export function PanchayatPortalPage() {
     mandal,
     panchayat,
     revenueDivision,
-    mappedVillages,
-    assemblyConstituencies,
-    parliamentaryConstituencies,
   } = locationContext;
 
   const panchayatTitle = t(
@@ -54,10 +51,13 @@ export function PanchayatPortalPage() {
         portalBaseUrl={portalBaseUrl}
       />
 
-      {/* 2. Directly Below Scrolling Message: Latest Notifications & Updates */}
+      {/* 2. Directly Below Scrolling Message: Latest Announcements (Left) + Key Highlights & Reminders (Right) */}
       <PanchayatNotifications
         notifications={notifications}
+        newsEvents={newsEvents}
+        aboutHighlights={aboutHighlights}
         panchayatName={panchayatTitle}
+        portalBaseUrl={portalBaseUrl}
       />
 
       {/* 3. Quick Access Citizen Services & Facilities */}
@@ -75,31 +75,21 @@ export function PanchayatPortalPage() {
         onOpenFacilities={() => setFacilitiesModalOpen(true)}
       />
 
-      {/* 4. Dedicated Village Photo Gallery (strictly Village Gallery photos, never Carousel-only slides) */}
+      {/* 4. Homepage Photo Highlights (Latest 5 Village Gallery Photos + Link to Full Gallery Page) */}
       <PanchayatGallery
         images={villageGallery}
         panchayatName={panchayatTitle}
+        portalBaseUrl={portalBaseUrl}
       />
 
-      {/* 5. Detailed Panchayat Overview & Constituency Metadata */}
-      <PanchayatOverview
-        district={district}
-        mandal={mandal}
-        panchayat={panchayat}
-        profile={{
-          ...profile,
-          aboutPageOverride: webPages?.about || null,
-        }}
-        revenueDivision={revenueDivision}
-        mappedVillages={mappedVillages}
-        assemblyConstituencies={assemblyConstituencies}
-        parliamentaryConstituencies={parliamentaryConstituencies}
-      />
-
-      {/* 6. Important Contacts & Office Map */}
+      {/* 5. Combined Panchayat Overview (Left Stack Details + Right Map with Open in Maps) */}
       <PanchayatContacts
         contacts={contacts}
         profile={profile}
+        district={district}
+        mandal={mandal}
+        panchayat={panchayat}
+        revenueDivision={revenueDivision}
         panchayatName={panchayatTitle}
       />
 

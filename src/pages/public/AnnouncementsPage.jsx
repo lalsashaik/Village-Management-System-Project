@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BellOff,
   Calendar,
+  ExternalLink,
   MapPin,
   Paperclip,
   RefreshCw,
@@ -19,9 +20,7 @@ import { PortalContextBanner } from '../../components/services/PortalContextBann
 import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
 import {
   ANNOUNCEMENT_CATEGORIES,
-  NEWS_EVENT_CATEGORIES,
   fetchPublicAnnouncements,
-  fetchPublicNewsEvents,
 } from '../../services/editorialService';
 
 function formatShortDate(iso) {
@@ -38,7 +37,6 @@ function formatShortDate(iso) {
 export function AnnouncementsPage() {
   const ctx = useOptionalPanchayatContext();
   const [state, setState] = useState({ loading: true, items: [], error: null });
-  const [selectedKind, setSelectedKind] = useState('All');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedDistrict, setSelectedDistrict] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
@@ -53,24 +51,20 @@ export function AnnouncementsPage() {
             panchayatId: ctx.panchayat?.panchayatId,
           }
         : {};
-      const [annRes, newsRes] = await Promise.all([
-        fetchPublicAnnouncements(scopeParams),
-        fetchPublicNewsEvents(scopeParams),
-      ]);
-      const merged = [
-        ...(annRes.items || []).map((item) => ({ ...item, itemKind: 'announcement' })),
-        ...(newsRes.items || []).map((item) => ({ ...item, itemKind: 'news' })),
-      ].sort(
-        (a, b) =>
-          Date.parse(b.publishedAt || b.eventDate || b.createdAt || 0) -
-          Date.parse(a.publishedAt || a.eventDate || a.createdAt || 0)
-      );
+      const annRes = await fetchPublicAnnouncements(scopeParams);
+      const merged = (annRes.items || [])
+        .map((item) => ({ ...item, itemKind: 'announcement' }))
+        .sort(
+          (a, b) =>
+            Date.parse(b.publishedAt || b.createdAt || 0) -
+            Date.parse(a.publishedAt || a.createdAt || 0)
+        );
       setState({ loading: false, items: merged, error: null });
     } catch {
       setState({
         loading: false,
         items: [],
-        error: 'Unable to load announcements and news right now. Please try again.',
+        error: 'Unable to load announcements right now. Please try again.',
       });
     }
   };
@@ -92,35 +86,27 @@ export function AnnouncementsPage() {
     return ['All', ...Array.from(set)];
   }, [state.items]);
 
-  const categoryOptions = useMemo(
-    () => Array.from(new Set([...ANNOUNCEMENT_CATEGORIES, ...NEWS_EVENT_CATEGORIES])),
-    []
-  );
+  const categoryOptions = useMemo(() => ANNOUNCEMENT_CATEGORIES, []);
 
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return state.items.filter((item) => {
-      if (selectedKind === 'Announcements' && item.itemKind !== 'announcement') return false;
-      if (selectedKind === 'News & Events' && item.itemKind !== 'news') return false;
       if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
       if (!ctx.hasRouteContext && selectedDistrict !== 'All' && item.districtName !== selectedDistrict) {
         return false;
       }
       if (!q) return true;
       const hay = `${item.title || ''} ${item.description || ''} ${item.issuingAuthority || ''} ${
-        item.organizingAuthority || ''
-      } ${item.eventLocation || ''} ${item.villageName || ''} ${item.mandalName || ''} ${
-        item.districtName || ''
-      }`.toLowerCase();
+        item.villageName || ''
+      } ${item.mandalName || ''} ${item.districtName || ''}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [state.items, selectedKind, selectedCategory, selectedDistrict, searchTerm, ctx.hasRouteContext]);
+  }, [state.items, selectedCategory, selectedDistrict, searchTerm, ctx.hasRouteContext]);
 
   const buildDetailPath = (item) => {
-    const sub = item.itemKind === 'news' ? 'news-events' : 'announcements';
     return ctx.portalBaseUrl
-      ? `${ctx.portalBaseUrl}/${sub}/${encodeURIComponent(item.recordId)}`
-      : `/public/${sub}/${encodeURIComponent(item.recordId)}`;
+      ? `${ctx.portalBaseUrl}/announcements/${encodeURIComponent(item.recordId)}`
+      : `/public/announcements/${encodeURIComponent(item.recordId)}`;
   };
 
   return (
@@ -174,12 +160,6 @@ export function AnnouncementsPage() {
                   />
                 )}
                 <CategoryFilterButton
-                  label="Type"
-                  options={['All', 'Announcements', 'News & Events']}
-                  selectedValue={selectedKind}
-                  onChange={setSelectedKind}
-                />
-                <CategoryFilterButton
                   label="Filter"
                   options={categoryOptions}
                   selectedValue={selectedCategory}
@@ -218,7 +198,6 @@ export function AnnouncementsPage() {
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setSelectedKind('All');
                       setSelectedCategory('All');
                       setSelectedDistrict('All');
                       setSearchTerm('');
@@ -281,13 +260,29 @@ export function AnnouncementsPage() {
                         )}
                       </div>
 
-                      <h2 className="mt-4 text-base font-bold text-[#1E293B] sm:text-lg">
-                        {item.title}
-                      </h2>
+                      {item.externalUrl && !String(item.externalLinkLabel || '').trim() ? (
+                        <h2 className="mt-4 text-base font-bold sm:text-lg">
+                          <a
+                            href={item.externalUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 text-[#0B4EA2] hover:text-[#083D80] hover:underline"
+                          >
+                            <span>{item.title}</span>
+                            <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          </a>
+                        </h2>
+                      ) : (
+                        <h2 className="mt-4 text-base font-bold text-[#1E293B] sm:text-lg">
+                          {item.title}
+                        </h2>
+                      )}
 
-                      <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[#64748B]">
-                        {item.description}
-                      </p>
+                      {item.description && (
+                        <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[#64748B]">
+                          {item.description}
+                        </p>
+                      )}
 
                       <div className="mt-4 space-y-1.5 text-xs text-[#475569]">
                         <p className="flex items-center gap-1.5">
@@ -318,24 +313,46 @@ export function AnnouncementsPage() {
                     </div>
 
                     <div className="mt-5 flex items-center justify-between border-t border-[#E2E8F0] pt-4">
-                      {attachmentCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B]">
+                      {item.externalUrl && String(item.externalLinkLabel || '').trim() ? (
+                        <a
+                          href={item.externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B4EA2] hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{item.externalLinkLabel}</span>
+                        </a>
+                      ) : attachmentCount > 0 ? (
+                        <a
+                          href={
+                            item.attachments?.documents?.[0]?.publicUrl ||
+                            `/api/drive/public/media/${encodeURIComponent(
+                              item.attachments?.documents?.[0]?.fileId || ''
+                            )}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#166534] hover:underline"
+                        >
                           <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
-                          {attachmentCount} attachment{attachmentCount > 1 ? 's' : ''}
-                        </span>
+                          Open PDF ({attachmentCount})
+                        </a>
                       ) : (
                         <span className="text-[11px] font-semibold uppercase text-[#166534]">
-                          {item.itemKind === 'news' ? 'News / Event' : 'Announcement'}
+                          Notice
                         </span>
                       )}
 
-                      <Link
-                        to={buildDetailPath(item)}
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#166534] hover:text-[#14532D]"
-                      >
-                        <span>View Details</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </Link>
+                      {Boolean(String(item.description || '').trim()) && (
+                        <Link
+                          to={buildDetailPath(item)}
+                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#166534] hover:text-[#14532D]"
+                        >
+                          <span>View Details</span>
+                          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                        </Link>
+                      )}
                     </div>
                   </article>
                 );

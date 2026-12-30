@@ -185,7 +185,7 @@ function HistoricalTenureTable({
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     {row.isCurrent ? (
                       <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#166534]">
-                        {t('Present / Incumbent')}
+                        {t('Present')}
                       </span>
                     ) : (
                       <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold uppercase text-[#64748B]">

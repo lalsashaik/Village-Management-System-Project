@@ -52,19 +52,25 @@ function sanitizeCard(raw, defaults = {}) {
 
 function sanitizeHist(raw, idx = 0) {
   if (!raw || typeof raw !== 'object') return null;
+  const rawEra = String(raw.era || '').trim();
+  const cleanEra = rawEra
+    .replace('Andhra Pradesh (Post-Bifurcation 2014–Present)', 'Andhra Pradesh (Post-Bifurcation)')
+    .replace('Andhra Pradesh (2014–Present)', 'Andhra Pradesh (Post-Bifurcation)');
+  const rawEnded = String(raw.termEnded || '').trim();
+  const cleanEnded = rawEnded === 'Present / Incumbent' ? 'Present' : rawEnded;
   return {
     recordId: raw.recordId || `hist_${idx + 1}`,
     serialNo: raw.serialNo !== undefined && raw.serialNo !== '' ? Number(raw.serialNo) : idx + 1,
-    era: raw.era || '',
+    era: cleanEra,
     fullName: String(raw.fullName || '').trim(),
     designationTitle: raw.designationTitle || '',
     party: raw.party || '',
     termStarted: raw.termStarted || '',
-    termEnded: raw.termEnded || '',
+    termEnded: cleanEnded,
     duration: raw.duration || '',
     remarks: raw.remarks || '',
     isCurrent:
-      Boolean(raw.isCurrent) || /present|incumbent|active/i.test(String(raw.termEnded || '')),
+      Boolean(raw.isCurrent) || /present|incumbent|active/i.test(cleanEnded),
   };
 }
 
@@ -312,6 +318,31 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
     .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
     .filter(Boolean)
     .sort((a, b) => a.serialNo - b.serialNo);
+
+  const liveSarpanch = localNode?.sarpanch?.details;
+  if (liveSarpanch?.fullName) {
+    const alreadyListed = villageSarpanchsList.some(
+      (r) => normToken(r.fullName) === normToken(liveSarpanch.fullName)
+    );
+    if (!alreadyListed) {
+      villageSarpanchsList.push(
+        sanitizeHist(
+          {
+            recordId: 'sarpanch_incumbent_live',
+            serialNo: villageSarpanchsList.length + 1,
+            era: 'Present Gram Panchayat Administration',
+            fullName: liveSarpanch.fullName,
+            designationTitle: liveSarpanch.designationTitle || 'Sarpanch',
+            termStarted: liveSarpanch.termStarted || '',
+            termEnded: liveSarpanch.termEnded || 'Present',
+            remarks: 'Current Sarpanch',
+            isCurrent: true,
+          },
+          villageSarpanchsList.length
+        )
+      );
+    }
+  }
 
   return {
     location: { districtId, mandalId, panchayatId, districtName: districtId, mandalName: mandalId, panchayatName: panchayatId },

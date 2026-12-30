@@ -10,10 +10,6 @@ import {
   extractDriveFolderId,
   uploadFileToDrive,
 } from './googleDriveService.js';
-import {
-  VERIFIED_CHIEF_MINISTERS_AP,
-  VERIFIED_PR_MINISTERS_AP,
-} from '../data/apAdminHistoryDefaults.js';
 
 function buildPublicMediaUrl(driveFileId) {
   const prefix = serverConfig.publicApiBaseUrl || '';
@@ -231,20 +227,26 @@ function sanitizeOfficialCard(item, defaults = {}) {
 function sanitizeHistoryEntry(item, idx = 0) {
   if (!item || typeof item !== 'object') return null;
   // Intentionally omits `photoUrl`, `photoUrlCustom`, `driveFileId` — lists do not render photos
+  const rawEra = String(item.era || '').trim();
+  const cleanEra = rawEra
+    .replace('Andhra Pradesh (Post-Bifurcation 2014–Present)', 'Andhra Pradesh (Post-Bifurcation)')
+    .replace('Andhra Pradesh (2014–Present)', 'Andhra Pradesh (Post-Bifurcation)');
+  const rawEnded = String(item.termEnded || '').trim();
+  const cleanEnded = rawEnded === 'Present / Incumbent' ? 'Present' : rawEnded;
   return {
     recordId: item.recordId || `hist_${idx + 1}`,
     serialNo: item.serialNo !== undefined && item.serialNo !== '' ? Number(item.serialNo) : idx + 1,
-    era: item.era || '',
+    era: cleanEra,
     fullName: String(item.fullName || '').trim(),
     designationTitle: item.designationTitle || '',
     party: item.party || '',
     termStarted: item.termStarted || '',
-    termEnded: item.termEnded || '',
+    termEnded: cleanEnded,
     duration: item.duration || '',
     remarks: item.remarks || '',
     isCurrent:
       Boolean(item.isCurrent) ||
-      /present|incumbent|active/i.test(String(item.termEnded || '')),
+      /present|incumbent|active/i.test(cleanEnded),
   };
 }
 
@@ -601,8 +603,6 @@ export async function getPublicAdministrationDirectory({ districtId = '', mandal
       .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
       .filter(Boolean)
       .sort((a, b) => a.serialNo - b.serialNo);
-  } else {
-    chiefMinistersList = VERIFIED_CHIEF_MINISTERS_AP.map((row, i) => sanitizeHistoryEntry(row, i));
   }
   // Keep incumbent row aligned with live CM name if modified in higher admin
   const liveCm = chiefRolesVal.chief_minister?.details || chiefRolesVal.chief_minister;
@@ -617,11 +617,11 @@ export async function getPublicAdministrationDirectory({ districtId = '', mandal
           {
             recordId: 'cm_incumbent_live',
             serialNo: chiefMinistersList.length + 1,
-            era: 'Andhra Pradesh (Current Administration)',
+            era: 'Andhra Pradesh (Post-Bifurcation)',
             fullName: liveCm.fullName,
             party: liveCm.party || 'Government of Andhra Pradesh',
             termStarted: liveCm.termStarted || '',
-            termEnded: liveCm.termEnded || 'Present / Incumbent',
+            termEnded: liveCm.termEnded || 'Present',
             isCurrent: true,
           },
           chiefMinistersList.length
@@ -637,8 +637,6 @@ export async function getPublicAdministrationDirectory({ districtId = '', mandal
       .map(([k, v], i) => sanitizeHistoryEntry({ recordId: k, ...v }, i))
       .filter(Boolean)
       .sort((a, b) => a.serialNo - b.serialNo);
-  } else {
-    panchayatRajMinistersList = VERIFIED_PR_MINISTERS_AP.map((row, i) => sanitizeHistoryEntry(row, i));
   }
   const livePrMin = chiefRolesVal.minister_pr_rd?.details || chiefRolesVal.minister_pr_rd;
   if (livePrMin?.fullName && panchayatRajMinistersList.length > 0) {
@@ -652,11 +650,11 @@ export async function getPublicAdministrationDirectory({ districtId = '', mandal
           {
             recordId: 'prm_incumbent_live',
             serialNo: panchayatRajMinistersList.length + 1,
-            era: 'Andhra Pradesh (Current Administration)',
+            era: 'Andhra Pradesh (Post-Bifurcation)',
             fullName: livePrMin.fullName,
             designationTitle: livePrMin.designationTitle || 'Minister for Panchayat Raj & Rural Development',
             termStarted: livePrMin.termStarted || '',
-            termEnded: livePrMin.termEnded || 'Present / Incumbent',
+            termEnded: livePrMin.termEnded || 'Present',
             isCurrent: true,
           },
           panchayatRajMinistersList.length
@@ -801,33 +799,21 @@ export async function listAdministrationRecords(
 
   if (level === 'history_cm') {
     const snap = await db.ref('admin-data/history/chief-ministers').get();
-    if (snap.exists() && snap.val()) {
-      return Object.entries(snap.val())
-        .map(([k, v], i) => ({ ...sanitizeHistoryEntry({ recordId: k, ...v }, i), level: 'history_cm' }))
-        .sort((a, b) => a.serialNo - b.serialNo);
-    }
-    return VERIFIED_CHIEF_MINISTERS_AP.map((v, i) => ({
-      ...sanitizeHistoryEntry(v, i),
-      level: 'history_cm',
-      isBaselineDefault: true,
-    }));
+    if (!snap.exists() || !snap.val()) return [];
+    return Object.entries(snap.val())
+      .map(([k, v], i) => ({ ...sanitizeHistoryEntry({ recordId: k, ...v }, i), level: 'history_cm' }))
+      .sort((a, b) => a.serialNo - b.serialNo);
   }
 
   if (level === 'history_pr_ministers') {
     const snap = await db.ref('admin-data/history/panchayat-raj-ministers').get();
-    if (snap.exists() && snap.val()) {
-      return Object.entries(snap.val())
-        .map(([k, v], i) => ({
-          ...sanitizeHistoryEntry({ recordId: k, ...v }, i),
-          level: 'history_pr_ministers',
-        }))
-        .sort((a, b) => a.serialNo - b.serialNo);
-    }
-    return VERIFIED_PR_MINISTERS_AP.map((v, i) => ({
-      ...sanitizeHistoryEntry(v, i),
-      level: 'history_pr_ministers',
-      isBaselineDefault: true,
-    }));
+    if (!snap.exists() || !snap.val()) return [];
+    return Object.entries(snap.val())
+      .map(([k, v], i) => ({
+        ...sanitizeHistoryEntry({ recordId: k, ...v }, i),
+        level: 'history_pr_ministers',
+      }))
+      .sort((a, b) => a.serialNo - b.serialNo);
   }
 
   if (level === 'history_sarpanchs') {
@@ -934,19 +920,6 @@ export async function listAdministrationRecords(
 }
 
 /**
- * Seeds default CM / PR Minister history into RTDB if empty when editing/adding so customization persists cleanly.
- */
-async function ensureHistoryInitializedInRtdb(db, path, defaults) {
-  const snap = await db.ref(path).get();
-  if (snap.exists() && snap.val()) return;
-  const seedMap = {};
-  defaults.forEach((row) => {
-    seedMap[row.recordId] = { ...row };
-  });
-  await db.ref(path).set(seedMap);
-}
-
-/**
  * Creates or updates Current Administration (with optional Drive photo) OR Historical Lists (no photos).
  */
 export async function saveAdministrationRecord({ body, photoFile, employee }) {
@@ -1047,10 +1020,8 @@ export async function saveAdministrationRecord({ body, photoFile, employee }) {
     let basePath = '';
     if (level === 'history_cm') {
       basePath = 'admin-data/history/chief-ministers';
-      await ensureHistoryInitializedInRtdb(db, basePath, VERIFIED_CHIEF_MINISTERS_AP);
     } else if (level === 'history_pr_ministers') {
       basePath = 'admin-data/history/panchayat-raj-ministers';
-      await ensureHistoryInitializedInRtdb(db, basePath, VERIFIED_PR_MINISTERS_AP);
     } else {
       const loc = await resolveFirebaseLocationHierarchy({
         scopeLevel: 'village',
@@ -1348,18 +1319,8 @@ export async function deleteAdministrationRecord({
 
   let targetPath = '';
   if (level === 'history_cm') {
-    await ensureHistoryInitializedInRtdb(
-      db,
-      'admin-data/history/chief-ministers',
-      VERIFIED_CHIEF_MINISTERS_AP
-    );
     targetPath = `admin-data/history/chief-ministers/${recordId}`;
   } else if (level === 'history_pr_ministers') {
-    await ensureHistoryInitializedInRtdb(
-      db,
-      'admin-data/history/panchayat-raj-ministers',
-      VERIFIED_PR_MINISTERS_AP
-    );
     targetPath = `admin-data/history/panchayat-raj-ministers/${recordId}`;
   } else if (level === 'history_sarpanchs') {
     targetPath = `vms/administration/sarpanchHistory/${villageId}/${recordId}`;

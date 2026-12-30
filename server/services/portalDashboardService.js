@@ -383,9 +383,10 @@ export async function getUnifiedVerificationQueue(employee, { statusFilter = 'Al
   if (!configured || !db) throw new Error(`Firebase Admin SDK unavailable: ${error}`);
 
   const roleKey = employee?.role;
-  const [certSnap, grievanceSnap] = await Promise.all([
+  const [certSnap, grievanceSnap, adSnap] = await Promise.all([
     db.ref('certificateManagement/applications').get().catch(() => null),
     db.ref('grievance-details').get().catch(() => null),
+    db.ref('advertisementPermissions/applications').get().catch(() => null),
   ]);
 
   const queue = [];
@@ -497,6 +498,53 @@ export async function getUnifiedVerificationQueue(employee, { statusFilter = 'Al
             });
           });
         });
+      });
+    });
+  }
+
+  // 3. Pending Advertisement Display Permission Applications (Verifier Fee Check -> Secretary Permission)
+  if (adSnap?.exists() && ['verifier', 'secretary', 'super_admin'].includes(roleKey)) {
+    const empVillage = employee?.villageId || employee?.panchayatId;
+    Object.values(adSnap.val()).forEach((ad) => {
+      if (!ad) return;
+      const p = ad.panchayatDetails || {};
+      if (roleKey !== 'super_admin') {
+        if (
+          normalizeGeoMatch(p.districtId) !== normalizeGeoMatch(employee.districtId) ||
+          normalizeGeoMatch(p.mandalId) !== normalizeGeoMatch(employee.mandalId) ||
+          normalizeGeoMatch(p.panchayatId) !== normalizeGeoMatch(empVillage)
+        ) {
+          return;
+        }
+      }
+
+      const st = String(ad.applicationStatus || '').toLowerCase();
+      const isPendingForRole =
+        roleKey === 'verifier'
+          ? st === 'pending_verifier'
+          : roleKey === 'secretary'
+          ? st === 'verified_pending_secretary'
+          : ['pending_verifier', 'verified_pending_secretary'].includes(st);
+
+      if (!isPendingForRole) return;
+
+      queue.push({
+        queueId: `ad:${ad.applicationId}`,
+        id: ad.applicationId,
+        referenceNumber: ad.referenceNumber,
+        sourceType: 'advertisement',
+        moduleType: 'Advertisement Display Permission',
+        title: `${ad.referenceNumber} — Banner Permission (${ad.bannerDetails?.proposedLocation || 'Main Center'})`,
+        description: `${ad.applicantDetails?.applicantName || 'Applicant'} (${ad.applicantDetails?.mobileNumber || '-'}) • ${ad.bannerDetails?.widthFt || 0}x${ad.bannerDetails?.heightFt || 0} ft (${ad.bannerDetails?.totalAreaSqFt || 0} Sq.Ft)`,
+        category: ad.bannerDetails?.adType || 'Advertisement',
+        department: 'Gram Panchayat',
+        locationLabel: [p.panchayatName, p.mandalName, p.districtName].filter(Boolean).join(' > ') || 'Andhra Pradesh',
+        status: st,
+        uploadedByName: ad.applicantDetails?.applicantName || 'Applicant',
+        mobileNumber: ad.applicantDetails?.mobileNumber || null,
+        verifierRemarks: ad.verificationDetails?.remarks || null,
+        createdAt: ad.timestamps?.createdAt || null,
+        updatedAt: ad.timestamps?.updatedAt || ad.timestamps?.createdAt || null,
       });
     });
   }

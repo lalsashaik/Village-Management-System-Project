@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
+  Briefcase,
   Building2,
   CalendarDays,
   CheckSquare,
@@ -32,7 +33,7 @@ export const EMPLOYEE_NAV_TREE = [
     label: 'Services & Approvals',
     icon: ClipboardCheck,
     children: [
-      { id: 'certificates', label: 'Certificates', icon: FileBadge2 },
+      { id: 'certificates', label: 'Services', icon: Briefcase },
       { id: 'verification', label: 'Verifications & Approvals', icon: CheckSquare },
     ],
   },

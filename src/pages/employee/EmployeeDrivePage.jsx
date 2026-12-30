@@ -39,7 +39,7 @@ import { getSectionHubConfig } from '../../components/employee/employeeHubConfig
 export const EMPLOYEE_TAB_TO_ROUTE = {
   dashboard: '/portal/dashboard',
   web_management: '/portal/homepage-management',
-  certificates: '/portal/certificates',
+  certificates: '/portal/services',
   verification: '/portal/verifications',
   mapping: '/portal/location-mapping',
   announcements_news: '/portal/notifications',
@@ -66,8 +66,9 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [activeSubCard, setActiveSubCard] = useState(null);
+  const [activeLeafCard, setActiveLeafCard] = useState(null);
   const [sectionTransitioning, setSectionTransitioning] = useState(false);
-  const prevViewKeyRef = useRef(`${initialTab}::`);
+  const prevViewKeyRef = useRef(`${initialTab}::::`);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -113,6 +114,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   useEffect(() => {
     setActiveTab(initialTab);
     setActiveSubCard(null);
+    setActiveLeafCard(null);
   }, [initialTab]);
 
   useEffect(() => {
@@ -120,6 +122,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
     if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(activeTab)) {
       navigate('/portal/dashboard', { replace: true });
       setActiveSubCard(null);
+      setActiveLeafCard(null);
     }
   }, [employee?.roleDef?.allowedModules, activeTab, navigate]);
 
@@ -130,11 +133,12 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
     const targetRoute = EMPLOYEE_TAB_TO_ROUTE[normalizedTab] || '/portal/dashboard';
     setActiveTab(normalizedTab);
     setActiveSubCard(null);
+    setActiveLeafCard(null);
     navigate(targetRoute);
   };
 
   useEffect(() => {
-    const viewKey = `${activeTab}::${activeSubCard?.key || ''}`;
+    const viewKey = `${activeTab}::${activeSubCard?.key || ''}::${activeLeafCard?.key || ''}`;
     if (prevViewKeyRef.current !== viewKey) {
       prevViewKeyRef.current = viewKey;
       setSectionTransitioning(true);
@@ -145,7 +149,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [activeTab, activeSubCard?.key]);
+  }, [activeTab, activeSubCard?.key, activeLeafCard?.key]);
 
   // Surface OAuth callback status message from URL params
   useEffect(() => {
@@ -358,7 +362,10 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
             {sectionTransitioning ? (
               <Loading fullScreen label="Loading Portal Section..." />
             ) : (
-              <div key={`${activeTab}::${activeSubCard?.key || 'root'}`} className="vms-page-enter space-y-6">
+              <div
+                key={`${activeTab}::${activeSubCard?.key || 'root'}::${activeLeafCard?.key || 'leaf'}`}
+                className="vms-page-enter space-y-6"
+              >
                 {activeTab === 'dashboard' && (
                   <RoleDashboardView employee={employee} />
                 )}
@@ -368,7 +375,9 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
                   const resolvedTab = ['announcements_news', 'announcements', 'news'].includes(activeTab)
                     ? 'notifications'
-                    : activeTab;
+                    : activeTab === 'certificates'
+                      ? 'services'
+                      : activeTab;
                   const hubConfig = getSectionHubConfig(resolvedTab, employee);
                   if (hubConfig && !activeSubCard) {
                     return (
@@ -377,20 +386,63 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                         subtitle={hubConfig.subtitle}
                         icon={hubConfig.icon}
                         cards={hubConfig.cards}
-                        onSelectCard={(card) => setActiveSubCard(card)}
+                        onSelectCard={(card) => {
+                          setActiveSubCard(card);
+                          setActiveLeafCard(null);
+                        }}
                       />
                     );
                   }
 
-                  const backBar = hubConfig ? (
+                  // Handle 2nd-level Sub-Hub (e.g. Services -> Certificates -> Certificate Sub-Cards)
+                  if (activeSubCard?.subHubKey && !activeLeafCard) {
+                    const nestedHub = getSectionHubConfig(activeSubCard.subHubKey, employee);
+                    if (nestedHub) {
+                      return (
+                        <div className="space-y-4">
+                          <SubMenuBackBar
+                            sectionTitle={hubConfig?.title || 'Services'}
+                            activeCardTitle={activeSubCard.title}
+                            onBack={() => {
+                              setActiveSubCard(null);
+                              setActiveLeafCard(null);
+                            }}
+                          />
+                          <SectionSubMenuHub
+                            title={nestedHub.title}
+                            subtitle={nestedHub.subtitle}
+                            icon={nestedHub.icon}
+                            cards={nestedHub.cards}
+                            onSelectCard={(leafCard) => setActiveLeafCard(leafCard)}
+                          />
+                        </div>
+                      );
+                    }
+                  }
+
+                  const activeNestedHub = activeSubCard?.subHubKey
+                    ? getSectionHubConfig(activeSubCard.subHubKey, employee)
+                    : null;
+
+                  const backBar = activeLeafCard && activeNestedHub ? (
+                    <SubMenuBackBar
+                      sectionTitle={activeNestedHub.title}
+                      activeCardTitle={activeLeafCard.title}
+                      onBack={() => setActiveLeafCard(null)}
+                    />
+                  ) : hubConfig ? (
                     <SubMenuBackBar
                       sectionTitle={hubConfig.title}
                       activeCardTitle={activeSubCard?.title}
-                      onBack={() => setActiveSubCard(null)}
+                      onBack={() => {
+                        setActiveSubCard(null);
+                        setActiveLeafCard(null);
+                      }}
                     />
                   ) : null;
 
-                  const subProps = activeSubCard?.props || {};
+                  const subProps = (activeLeafCard?.props || activeSubCard?.props) || {};
+                  const panelKey = activeLeafCard?.key || activeSubCard?.key || 'root';
 
                   return (
                     <div className="space-y-4">
@@ -398,7 +450,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
                       {activeTab === 'web_management' && (
                         <WebManagementPanel
-                          key={activeSubCard?.key || 'wm'}
+                          key={panelKey}
                           employee={employee}
                           {...subProps}
                         />
@@ -406,7 +458,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
 
                       {activeTab === 'certificates' && (
                         <CertificateManagementPanel
-                          key={activeSubCard?.key || 'cert'}
+                          key={panelKey}
                           employee={employee}
                           {...subProps}
                         />

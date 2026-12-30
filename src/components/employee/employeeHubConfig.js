@@ -3,6 +3,7 @@ import {
   Award,
   BarChart3,
   BellRing,
+  Briefcase,
   Building2,
   CalendarDays,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   FileBadge2,
   FileCheck2,
   FilePlus2,
+  Flag,
   FolderUp,
   Globe,
   GraduationCap,
@@ -107,6 +109,53 @@ export function getSectionHubConfig(tabId, employee) {
           icon: Building2,
           badge: 'Village Data',
           props: { initialSection: 'facilities_contacts' },
+        },
+      ],
+    };
+  }
+
+  if (tabId === 'services') {
+    const adProps =
+      roleKey === 'verifier'
+        ? { initialSubView: 'advertisements', initialStatusFilter: 'pending_verifier' }
+        : roleKey === 'secretary'
+          ? { initialSubView: 'advertisements', initialStatusFilter: 'verified_pending_secretary' }
+          : roleKey === 'computer_operator'
+            ? { initialSubView: 'advertisements', initialAdSubView: 'office_apply' }
+            : { initialSubView: 'advertisements' };
+
+    return {
+      title: 'Panchayat Services Hub',
+      subtitle: 'Select a Gram Panchayat service category to view applications, collect fees, or issue official approvals.',
+      icon: Briefcase,
+      cards: [
+        {
+          key: 'service_certificates',
+          title: 'Certificates',
+          description:
+            roleKey === 'secretary'
+              ? 'Review Level-1 verified certificate applications, approve or reject, and issue QR-verified PDFs.'
+              : roleKey === 'verifier'
+                ? 'Review citizen service requests, enter applications, verify Level-1 documents, and download issued PDFs.'
+                : roleKey === 'computer_operator'
+                  ? 'Pick up citizen service requests, enter official applications, track status, and download issued PDFs.'
+                  : 'Configure statewide certificate categories, forms, disclaimer settings, and application volumes.',
+          icon: FileBadge2,
+          badge: 'Certificates',
+          subHubKey: 'certificates',
+        },
+        {
+          key: 'service_advertisement_permission',
+          title: 'Advertisement Display Permission',
+          description:
+            roleKey === 'verifier'
+              ? 'Review citizen & walk-in banner applications, collect cash fees with auto-receipt ID, and verify main centers.'
+              : roleKey === 'secretary'
+                ? 'Approve Verifier fee-paid banner applications, issue Telugu GP Permission Slips with QR, and export registers.'
+                : 'Enter walk-in banner display requests, view fee receipts, download GP Permission Slips, and export registers.',
+          icon: Flag,
+          badge: 'Banners & Centers',
+          props: adProps,
         },
       ],
     };
@@ -302,6 +351,14 @@ export function getSectionHubConfig(tabId, employee) {
           icon: MessageSquareWarning,
           badge: 'Complaints',
           props: { initialKindFilter: 'complaint' },
+        },
+        {
+          key: 'advertisement',
+          title: 'Pending Advertisement Permissions',
+          description: 'Banner tax fee verification (Verifier) and final GP Permission Slip approval (Secretary).',
+          icon: Flag,
+          badge: 'Banner Fees & Approvals',
+          props: { initialKindFilter: 'advertisement' },
         },
         {
           key: 'All',

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   CheckSquare,
   FileBadge2,
+  Flag,
   MessageSquareWarning,
   RefreshCw,
   ShieldCheck,
@@ -16,6 +18,7 @@ import {
 } from '../../services/portalApiService';
 import { Button } from '../common/Button';
 import { Loading } from '../common/Loading';
+import { AdvertisementPermissionPanel } from './AdvertisementPermissionPanel';
 
 export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFilter = 'All' }) {
   const roleKey = employee?.role;
@@ -26,6 +29,7 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
   const [remarkTarget, setRemarkTarget] = useState(null); // { item, action }
   const [remarksInput, setRemarksInput] = useState('');
   const [alert, setAlert] = useState(null);
+  const [openAdDesk, setOpenAdDesk] = useState(initialKindFilter === 'advertisement');
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -74,6 +78,37 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
 
   const pendingCertCount = items.filter((i) => i.sourceType === 'certificate').length;
   const pendingComplaintCount = items.filter((i) => i.sourceType === 'complaint').length;
+  const pendingAdCount = items.filter((i) => i.sourceType === 'advertisement').length;
+
+  if (openAdDesk) {
+    return (
+      <div className="space-y-4">
+        <div>
+          <Button
+            size="sm"
+            variant="secondary"
+            leftIcon={ArrowLeft}
+            onClick={() => {
+              setOpenAdDesk(false);
+              loadQueue();
+            }}
+          >
+            Back to Pending Queue
+          </Button>
+        </div>
+        <AdvertisementPermissionPanel
+          employee={employee}
+          initialStatusFilter={
+            roleKey === 'verifier'
+              ? 'pending_verifier'
+              : roleKey === 'secretary'
+              ? 'verified_pending_secretary'
+              : 'All'
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <section className="space-y-5">
@@ -108,6 +143,7 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
           {[
             { key: 'All', label: `All Pending (${items.length})` },
             { key: 'certificate', label: `Pending Certificate Approvals (${pendingCertCount})` },
+            { key: 'advertisement', label: `Advertisement Permissions (${pendingAdCount})` },
             { key: 'complaint', label: `Pending Complaints (${pendingComplaintCount})` },
           ].map((tab) => (
             <button
@@ -155,6 +191,7 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
         <div className="space-y-3">
           {items.map((item) => {
             const isCert = item.sourceType === 'certificate';
+            const isAd = item.sourceType === 'advertisement';
             const badge =
               CERTIFICATE_STATUS_META[item.status] || CERTIFICATE_STATUS_META.pending_verifier;
             const isBusy = busyId === item.queueId;
@@ -171,11 +208,15 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
                           isCert
                             ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
+                            : isAd
+                            ? 'border-sky-200 bg-sky-50 text-[#0B4EA2]'
                             : 'border-amber-200 bg-amber-50 text-amber-900'
                         }`}
                       >
                         {isCert ? (
                           <FileBadge2 className="h-3 w-3" />
+                        ) : isAd ? (
+                          <Flag className="h-3 w-3" />
                         ) : (
                           <MessageSquareWarning className="h-3 w-3" />
                         )}
@@ -208,7 +249,24 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
 
                   {/* Actions */}
                   <div className="flex flex-wrap items-center gap-2">
-                    {!isCert && roleKey === 'verifier' && item.verifierState === 'pending' && (
+                    {isAd && (
+                      <button
+                        type="button"
+                        onClick={() => setOpenAdDesk(true)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#14532D] cursor-pointer"
+                      >
+                        <Flag className="h-3.5 w-3.5" />
+                        <span>
+                          {roleKey === 'verifier'
+                            ? 'Collect Fee & Verify'
+                            : roleKey === 'secretary'
+                            ? 'Approve & Issue Permission'
+                            : 'Open Banner Register'}
+                        </span>
+                      </button>
+                    )}
+
+                    {!isCert && !isAd && roleKey === 'verifier' && item.verifierState === 'pending' && (
                       <button
                         type="button"
                         disabled={isBusy}
@@ -223,7 +281,7 @@ export function VerificationQueuePanel({ employee, onNavigateTab, initialKindFil
                       </button>
                     )}
 
-                    {!isCert &&
+                    {!isCert && !isAd &&
                       ['secretary', 'mandal_manager', 'district_manager', 'super_admin'].includes(
                         roleKey
                       ) && (

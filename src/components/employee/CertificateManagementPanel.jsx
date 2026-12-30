@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../common/Button';
 import { Loading } from '../common/Loading';
+import { AdvertisementPermissionPanel } from './AdvertisementPermissionPanel';
 import {
   CERTIFICATE_STATUS_META,
   fetchAdminCertificateConfig,
@@ -47,7 +48,18 @@ export function CertificateManagementPanel({
   initialSubView = 'queue',
   initialStatusFilter = 'All',
   initialAdminTab = 'types',
+  initialAdSubView = 'register',
 }) {
+  if (initialSubView === 'advertisements') {
+    return (
+      <AdvertisementPermissionPanel
+        employee={employee}
+        initialSubView={initialAdSubView}
+        initialStatusFilter={initialStatusFilter}
+      />
+    );
+  }
+
   const roleKey = employee?.role;
   const isOperator = roleKey === 'computer_operator';
   const isVerifier = roleKey === 'verifier';

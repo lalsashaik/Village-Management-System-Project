@@ -12,6 +12,7 @@ import {
   generateAcknowledgementPdfBuffer,
   generateCertificatePdfBuffer,
 } from './certificatePdfService.js';
+import { notifyPanchayatEmployeesByRole } from './mailService.js';
 
 export const CERT_STATUSES = {
   PENDING_VERIFIER: 'pending_verifier',
@@ -966,6 +967,21 @@ export async function submitCitizenCertificateApplication({ payload, files = [],
     }),
   ]);
 
+  notifyPanchayatEmployeesByRole({
+    districtId: hierarchy.districtId,
+    mandalId: hierarchy.mandalId,
+    panchayatId,
+    targetRoles: ['verifier'],
+    title: `New Certificate Application (${referenceNumber})`,
+    message: `A certificate application for "${certType.name}" is awaiting Level-1 verification.`,
+    details: [
+      { label: 'Reference No', value: referenceNumber },
+      { label: 'Certificate', value: certType.name },
+      { label: 'Applicant', value: record.applicantDetails?.fullName || actorDesc },
+      { label: 'Panchayat', value: `${hierarchy.villageName}, ${hierarchy.mandalName}` },
+    ],
+  }).catch(() => null);
+
   return {
     applicationId,
     referenceNumber,
@@ -1043,7 +1059,112 @@ export async function trackCitizenCertificateApplication({ referenceNumber, mobi
   }
 
   // Check if citizen supplied a Service Request, Appointment, Complaint, or Feedback reference
-  const lookupVal = (await db.ref(`certificateManagement/referenceLookup/${refClean}`).get().catch(() => null))?.val();
+  const refLookupKey = refClean.replace(/\//g, '_');
+  const lookupVal = (
+    await db.ref(`certificateManagement/referenceLookup/${refLookupKey}`).get().catch(() => null)
+  )?.val();
+
+  if (typeof lookupVal === 'string' && lookupVal.startsWith('ADV:')) {
+    const adId = lookupVal.slice(4);
+    const [adSnap, adHistSnap] = await Promise.all([
+      db.ref(`advertisementPermissions/applications/${adId}`).get(),
+      db.ref(`advertisementPermissions/history/${adId}`).get(),
+    ]);
+    if (!adSnap.exists()) throw createHttpError(404, `Advertisement permission "${refClean}" not found.`);
+    const ad = adSnap.val();
+    if (normalizeMobile(ad.applicantDetails?.mobileNumber) !== mobileClean) {
+      throw createHttpError(403, 'Mobile number does not match this Advertisement Display Permission.');
+    }
+    const statusMap = {
+      pending_verifier: 'pending_verifier',
+      verified_pending_secretary: 'verified_pending_secretary',
+      permission_issued: 'certificate_issued',
+      rejected: 'rejected',
+    };
+    const adHist = adHistSnap.exists()
+      ? Object.values(adHistSnap.val()).sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+      : [];
+    let resolvedPanchayat = ad.panchayatDetails || {};
+    if (resolvedPanchayat.districtId && resolvedPanchayat.mandalId && (resolvedPanchayat.panchayatId || resolvedPanchayat.villageId)) {
+      try {
+        const h = await resolveFirebaseLocationHierarchy({
+          scopeLevel: 'village',
+          districtId: resolvedPanchayat.districtId,
+          mandalId: resolvedPanchayat.mandalId,
+          villageId: resolvedPanchayat.panchayatId || resolvedPanchayat.villageId,
+        });
+        resolvedPanchayat = {
+          ...resolvedPanchayat,
+          districtName: h.districtName || resolvedPanchayat.districtName,
+          districtNameTe: h.districtNameTe || resolvedPanchayat.districtNameTe,
+          mandalName: h.mandalName || resolvedPanchayat.mandalName,
+          mandalNameTe: h.mandalNameTe || resolvedPanchayat.mandalNameTe,
+          panchayatName: h.villageName || resolvedPanchayat.panchayatName,
+          panchayatNameTe: h.villageNameTe || resolvedPanchayat.panchayatNameTe,
+        };
+      } catch {
+        // Keep stored panchayatDetails on optional DB lookup error
+      }
+    }
+    return {
+      recordKind: 'advertisement',
+      referenceNumber: ad.referenceNumber,
+      permissionNumber: ad.permissionNumber || null,
+      applicationStatus: statusMap[ad.applicationStatus] || 'pending_verifier',
+      adRawStatus: ad.applicationStatus,
+      certificateType: {
+        name: `Advertisement Display Permission (${ad.bannerDetails?.proposedLocation || 'Main Center'})`,
+        category: `${ad.bannerDetails?.adType || ''} • ${ad.bannerDetails?.bannerMaterial || ''}`,
+      },
+      applicantDetails: {
+        applicantCategory: ad.applicantDetails?.applicantCategory || 'individual',
+        organizationName: ad.applicantDetails?.organizationName || '',
+        organizationNameTe: ad.applicantDetails?.organizationNameTe || '',
+        organizationDesignation: ad.applicantDetails?.organizationDesignation || '',
+        fullName: ad.applicantDetails?.applicantName,
+        fullNameTe: ad.applicantDetails?.applicantNameTe,
+        guardianRelation: ad.applicantDetails?.guardianRelation || '',
+        guardianName: ad.applicantDetails?.guardianName || '',
+        guardianNameTe: ad.applicantDetails?.guardianNameTe || '',
+        address: ad.applicantDetails?.address,
+        addressTe: ad.applicantDetails?.addressTe,
+      },
+      bannerDetails: ad.bannerDetails,
+      feeDetails: ad.feeDetails,
+      removalDetails: ad.removalDetails,
+      panchayatDetails: resolvedPanchayat,
+      verificationSummary: ad.verificationDetails
+        ? {
+            verifierDesignation: ad.verificationDetails.verifierRole || 'Verifier',
+            verifierEmployeeId: ad.verificationDetails.verifierEmployeeId,
+            remarks: `${ad.verificationDetails.remarks || ''} (Cash Fee: Rs.${ad.feeDetails?.feeAmount || 0}, Receipt: ${ad.feeDetails?.receiptNumber || '-'})`,
+            verifiedAt: ad.verificationDetails.verifiedAt,
+          }
+        : null,
+      approvalSummary: ad.approvalDetails
+        ? {
+            decision: ad.approvalDetails.decision,
+            secretaryDesignation: 'Panchayat Secretary',
+            secretaryEmployeeId: ad.approvalDetails.secretaryEmployeeId,
+            remarks: ad.approvalDetails.remarks,
+            decidedAt: ad.approvalDetails.decidedAt,
+          }
+        : null,
+      certificateDetails: ad.permissionNumber
+        ? { certificateNumber: ad.permissionNumber, issuedAt: ad.approvalDetails?.permissionIssuedAt }
+        : null,
+      timestamps: ad.timestamps,
+      history: adHist.map((h) => ({
+        logId: h.logId,
+        action: h.action,
+        remarks: h.remarks,
+        employeeId: h.actorId,
+        employeeRole: h.actorRole,
+        timestamp: h.timestamp,
+      })),
+      notifications: [],
+    };
+  }
 
   if (typeof lookupVal === 'string' && lookupVal.startsWith('FB:')) {
     const fbId = lookupVal.slice(3);
@@ -1438,10 +1559,39 @@ export async function verifyPublicCertificateByNumber(certificateNumber) {
   if (!cleanCert) throw createHttpError(400, 'Certificate number is required.');
 
   const snap = await db.ref(`certificateManagement/issuedCertificatesIndex/${cleanCert}`).get();
-  if (!snap.exists()) {
-    throw createHttpError(404, `No issued certificate matching "${cleanCert}" was found.`);
+  if (snap.exists()) {
+    return snap.val();
   }
-  return snap.val();
+
+  // Check if it is an issued Advertisement / Banner Display Permission Slip (e.g. GP/ADV/2026-27/001)
+  const safeLookup = cleanCert.replace(/\//g, '_');
+  const lookupVal = (
+    await db.ref(`certificateManagement/referenceLookup/${safeLookup}`).get().catch(() => null)
+  )?.val();
+  if (typeof lookupVal === 'string' && lookupVal.startsWith('ADV:')) {
+    const adSnap = await db.ref(`advertisementPermissions/applications/${lookupVal.slice(4)}`).get();
+    if (adSnap.exists()) {
+      const ad = adSnap.val();
+      if (ad.applicationStatus === 'permission_issued') {
+        return {
+          certificateNumber: ad.permissionNumber || cleanCert,
+          referenceNumber: ad.referenceNumber,
+          certificateTypeName: `Banner Display Permission — ${ad.bannerDetails?.approvedLocation || ad.bannerDetails?.proposedLocation || ''}`,
+          applicantName: ad.applicantDetails?.applicantName,
+          panchayatName: ad.panchayatDetails?.panchayatName,
+          mandalName: ad.panchayatDetails?.mandalName,
+          districtName: ad.panchayatDetails?.districtName,
+          issuedAt: ad.approvalDetails?.permissionIssuedAt || ad.approvalDetails?.decidedAt,
+          validUntil: ad.bannerDetails?.toDate,
+          bannerSize: `${ad.bannerDetails?.widthFt || 0}x${ad.bannerDetails?.heightFt || 0} ft (${ad.bannerDetails?.bannerCount || 1} banner(s))`,
+          issuedByName: ad.approvalDetails?.secretaryName,
+          status: 'valid',
+        };
+      }
+    }
+  }
+
+  throw createHttpError(404, `No issued certificate matching "${cleanCert}" was found.`);
 }
 
 /* ========================= EMPLOYEE WORKFLOW SERVICE ========================= */
@@ -1768,6 +1918,21 @@ export async function performVerifierAction(employee, applicationId, { action, r
         status: CERT_STATUSES.VERIFIED_PENDING_SECRETARY,
       }),
     ]);
+
+    notifyPanchayatEmployeesByRole({
+      districtId: app.panchayatDetails?.districtId,
+      mandalId: app.panchayatDetails?.mandalId,
+      panchayatId: app.panchayatDetails?.panchayatId,
+      targetRoles: ['secretary'],
+      title: `Certificate Verified & Awaiting Approval (${app.referenceNumber})`,
+      message: `Level-1 verification completed by Verifier (${employee.employeeId}). Forwarded for Panchayat Secretary final decision.`,
+      details: [
+        { label: 'Reference No', value: app.referenceNumber },
+        { label: 'Certificate', value: app.certificateType?.name || 'Certificate' },
+        { label: 'Applicant', value: app.applicantDetails?.fullName || 'Applicant' },
+        { label: 'Verifier Remarks', value: cleanRemarks || 'Verified' },
+      ],
+    }).catch(() => null);
 
     return {
       ...app,

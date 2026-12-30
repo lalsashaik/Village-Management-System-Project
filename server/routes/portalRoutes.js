@@ -45,6 +45,7 @@ import {
   buildDetailedAnalyticsReport,
   getAnalyticsOverview,
 } from '../services/analyticsService.js';
+import { translateSingleText } from '../services/translationService.js';
 
 const router = express.Router();
 const uploadWebImage = multer({
@@ -257,55 +258,11 @@ router.delete(
   }
 );
 
-const translateCache = new Map();
-
-async function translateSingleText(text, targetLang = 'te') {
-  const clean = String(text || '').trim();
-  if (!clean) return '';
-  if (clean.length > 900) return clean;
-  // Skip strings that are purely numbers/punctuation or already primarily Telugu script
-  if (!/[a-zA-Z]/.test(clean) || /^[\u0C00-\u0C7F\s\d.,!?•\-:/()]+$/.test(clean)) {
-    return clean;
-  }
-
-  const cacheKey = `${targetLang}::${clean}`;
-  if (translateCache.has(cacheKey)) {
-    return translateCache.get(cacheKey);
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4500);
-  try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(
-      targetLang
-    )}&dt=t&q=${encodeURIComponent(clean)}`;
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-    });
-    if (!response.ok) return clean;
-    const json = await response.json();
-    const translated = Array.isArray(json?.[0])
-      ? json[0].map((part) => (Array.isArray(part) ? part[0] || '' : '')).join('').trim()
-      : '';
-    const finalStr = translated || clean;
-    if (translateCache.size > 3000) {
-      const oldestKey = translateCache.keys().next().value;
-      if (oldestKey) translateCache.delete(oldestKey);
-    }
-    translateCache.set(cacheKey, finalStr);
-    return finalStr;
-  } catch {
-    return clean;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 router.post('/public/translate', async (req, res) => {
   try {
     const rawList = Array.isArray(req.body?.texts) ? req.body.texts : [];
     const targetLang = req.body?.targetLang === 'en' ? 'en' : 'te';
+    const modesMap = req.body?.modes && typeof req.body.modes === 'object' ? req.body.modes : {};
     const uniqueTexts = Array.from(
       new Set(
         rawList
@@ -319,7 +276,11 @@ router.post('/public/translate', async (req, res) => {
     for (let i = 0; i < uniqueTexts.length; i += chunkSize) {
       const chunk = uniqueTexts.slice(i, i + chunkSize);
       const results = await Promise.all(
-        chunk.map((item) => translateSingleText(item, targetLang))
+        chunk.map((item) =>
+          translateSingleText(item, targetLang, {
+            mode: modesMap[item] || 'general',
+          })
+        )
       );
       chunk.forEach((orig, idx) => {
         translations[orig] = results[idx] || orig;

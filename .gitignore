@@ -18,6 +18,7 @@ serviceAccountKey*.json
 *firebase-adminsdk*.json
 server/.drive-oauth-tokens.json
 server/*.json
+.firebase/
 
 # Editor directories and files
 .vscode/*

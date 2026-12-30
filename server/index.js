@@ -8,7 +8,9 @@ import employeeRoutes from './routes/employeeRoutes.js';
 import administrationRoutes from './routes/administrationRoutes.js';
 import portalRoutes from './routes/portalRoutes.js';
 import certificateRoutes from './routes/certificateRoutes.js';
+import advertisementRoutes from './routes/advertisementRoutes.js';
 import { hydrateDriveTokensFromFirebase } from './services/googleDriveService.js';
+import { hydrateMailConfigFromFirebase } from './services/mailService.js';
 
 export function createApp() {
   const app = express();
@@ -41,6 +43,7 @@ export function createApp() {
   app.use('/api', administrationRoutes);
   app.use('/api', portalRoutes);
   app.use('/api', certificateRoutes);
+  app.use('/api', advertisementRoutes);
 
   return app;
 }
@@ -50,7 +53,10 @@ const isMainModule =
   (process.argv[1] && process.argv[1].toLowerCase().endsWith('server/index.js'));
 
 if (isMainModule) {
-  hydrateDriveTokensFromFirebase().finally(() => {
+  Promise.allSettled([
+    hydrateDriveTokensFromFirebase(),
+    hydrateMailConfigFromFirebase(),
+  ]).finally(() => {
     const app = createApp();
     app.listen(serverConfig.port, () => {
       console.log(

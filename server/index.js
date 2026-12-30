@@ -14,10 +14,24 @@ import { hydrateMailConfigFromFirebase } from './services/mailService.js';
 
 export function createApp() {
   const app = express();
+  const extraOrigins = String(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const allowedOrigins = Array.from(
+    new Set([
+      serverConfig.frontendOrigin,
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+      `https://${serverConfig.firebase.projectId}.web.app`,
+      `https://${serverConfig.firebase.projectId}.firebaseapp.com`,
+      ...extraOrigins,
+    ])
+  );
 
   app.use(
     cors({
-      origin: [serverConfig.frontendOrigin, 'http://127.0.0.1:5173'],
+      origin: allowedOrigins,
       credentials: true,
     })
   );

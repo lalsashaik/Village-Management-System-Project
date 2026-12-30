@@ -7,6 +7,7 @@ import {
 } from 'firebase/database';
 import { database } from '../config/firebase';
 import { getLocationLandingDetails } from './locationService';
+import { fetchApiJsonOrNull } from '../utils/apiResponse';
 
 const PUBLISHED_STATUSES = new Set(['published', 'approved', 'active']);
 
@@ -382,19 +383,14 @@ export async function getPublishedNotifications(panchayatId, locationContext = {
     // Fall back to safe public API endpoint if RTDB rules restrict `vms/notifications`
   }
 
-  try {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-    const qs = new URLSearchParams();
-    if (districtId) qs.set('districtId', districtId);
-    if (mandalId) qs.set('mandalId', mandalId);
-    if (panchayatId) qs.set('panchayatId', panchayatId);
-    const res = await fetch(`${apiBase}/api/public/announcements?${qs.toString()}`);
-    if (res.ok) {
-      const json = await res.json();
-      return Array.isArray(json.items) ? json.items : [];
-    }
-  } catch {
-    // Handle backend offline gracefully
+  const qs = new URLSearchParams();
+  if (districtId) qs.set('districtId', districtId);
+  if (mandalId) qs.set('mandalId', mandalId);
+  if (panchayatId) qs.set('panchayatId', panchayatId);
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+  const json = await fetchApiJsonOrNull(`${apiBase}/api/public/announcements?${qs.toString()}`);
+  if (json) {
+    return Array.isArray(json.items) ? json.items : [];
   }
 
   return [];
@@ -482,18 +478,14 @@ export async function getPanchayatFacilities(panchayatId) {
 
 async function fetchWebManagementCascade({ districtId, mandalId, panchayatId }) {
   const empty = { carousel: [], villageGallery: [], tickerMessages: [], overview: {}, pages: {} };
-  try {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-    const qs = new URLSearchParams();
-    if (districtId) qs.set('districtId', districtId);
-    if (mandalId) qs.set('mandalId', mandalId);
-    if (panchayatId) qs.set('panchayatId', panchayatId);
-    const res = await fetch(`${apiBase}/api/public/web-management?${qs.toString()}`);
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch {
-    // Fall back to direct RTDB read
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+  const qs = new URLSearchParams();
+  if (districtId) qs.set('districtId', districtId);
+  if (mandalId) qs.set('mandalId', mandalId);
+  if (panchayatId) qs.set('panchayatId', panchayatId);
+  const apiJson = await fetchApiJsonOrNull(`${apiBase}/api/public/web-management?${qs.toString()}`);
+  if (apiJson) {
+    return apiJson;
   }
 
   try {
@@ -581,16 +573,41 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
   };
 
   const fetchPublicNewsEventsSafe = async () => {
+    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    const qs = new URLSearchParams();
+    if (contextArgs.districtId) qs.set('districtId', contextArgs.districtId);
+    if (contextArgs.mandalId) qs.set('mandalId', contextArgs.mandalId);
+    if (panchayatId) qs.set('panchayatId', panchayatId);
+    const apiJson = await fetchApiJsonOrNull(`${apiBase}/api/public/news-events?${qs.toString()}`);
+    if (apiJson && Array.isArray(apiJson.items)) {
+      return apiJson.items;
+    }
+
     try {
-      const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-      const qs = new URLSearchParams();
-      if (contextArgs.districtId) qs.set('districtId', contextArgs.districtId);
-      if (contextArgs.mandalId) qs.set('mandalId', contextArgs.mandalId);
-      if (panchayatId) qs.set('panchayatId', panchayatId);
-      const res = await fetch(`${apiBase}/api/public/news-events?${qs.toString()}`);
-      if (!res.ok) return [];
-      const json = await res.json();
-      return Array.isArray(json.items) ? json.items : [];
+      const q = query(
+        ref(database, 'vms/newsEvents'),
+        orderByChild('visibility'),
+        equalTo('public')
+      );
+      const snap = await get(q);
+      if (!snap.exists()) return [];
+      return Object.entries(snap.val() || {})
+        .map(([k, item]) => ({ recordId: item?.recordId || k, ...item }))
+        .filter((item) => {
+          if (!item || !isPublishedStatus(item.status) || !isPublicVisibility(item.visibility)) {
+            return false;
+          }
+          const mVil = item.panchayatId === panchayatId || item.villageId === panchayatId;
+          const mMnd = item.mandalId === contextArgs.mandalId && item.scopeLevel === 'mandal';
+          const mDist = item.districtId === contextArgs.districtId && item.scopeLevel === 'district';
+          const mState = item.scopeLevel === 'state' || item.scopeLevel === 'higher_admin';
+          return mVil || mMnd || mDist || mState;
+        })
+        .sort(
+          (a, b) =>
+            Date.parse(b.publishedAt || b.createdAt || 0) -
+            Date.parse(a.publishedAt || a.createdAt || 0)
+        );
     } catch {
       return [];
     }
@@ -725,19 +742,14 @@ export async function getHeaderOfficials() {
     // Fall back to safe public backend endpoint if `admin-data` rules deny direct client read
   }
 
-  try {
-    const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-    const res = await fetch(`${apiBase}/api/public/header-officials`);
-    if (res.ok) {
-      const json = await res.json();
-      cachedHeaderOfficials = {
-        chiefMinister: json.chiefMinister || null,
-        deputyChiefMinister: json.deputyChiefMinister || null,
-      };
-      return cachedHeaderOfficials;
-    }
-  } catch {
-    // Backend optional if offline
+  const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+  const json = await fetchApiJsonOrNull(`${apiBase}/api/public/header-officials`);
+  if (json) {
+    cachedHeaderOfficials = {
+      chiefMinister: json.chiefMinister || null,
+      deputyChiefMinister: json.deputyChiefMinister || null,
+    };
+    return cachedHeaderOfficials;
   }
 
   return { chiefMinister: null, deputyChiefMinister: null };

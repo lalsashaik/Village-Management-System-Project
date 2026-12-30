@@ -1,6 +1,37 @@
-import { auth } from '../config/firebase';
+import { equalTo, get, orderByChild, query, ref } from 'firebase/database';
+import { auth, database } from '../config/firebase';
+import { fetchApiJsonOrNull } from '../utils/apiResponse';
+import { fetchPublicAdministrationDirectory } from './administrationApiService';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+const RTDB_FACILITY_CATEGORIES = [
+  'education',
+  'water_resources',
+  'agriculture',
+  'horticulture',
+  'animal_husbandry',
+  'health',
+  'infrastructure',
+  'other_facilities',
+];
+
+function normGeo(v) {
+  return String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normPhotos(rawPhotos, fallbackUrl, caption = '') {
+  const list = [];
+  const push = (item) => {
+    const url = typeof item === 'string' ? item : item?.imageUrl || item?.photoUrl || '';
+    if (!url) return;
+    list.push({ imageUrl: url, caption: item?.caption || caption });
+  };
+  if (Array.isArray(rawPhotos)) rawPhotos.forEach(push);
+  else if (rawPhotos && typeof rawPhotos === 'object') Object.values(rawPhotos).forEach(push);
+  if (list.length === 0 && fallbackUrl) push({ imageUrl: fallbackUrl, caption });
+  return list;
+}
 
 async function requestPortalApi(path, options = {}) {
   const user = auth.currentUser;
@@ -77,12 +108,11 @@ export async function fetchPublicEducationDirectory({
   if (districtId) params.set('districtId', districtId);
   if (mandalId) params.set('mandalId', mandalId);
   if (panchayatId) params.set('panchayatId', panchayatId);
-  const res = await fetch(`${API_BASE}/api/public/education?${params.toString()}`);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Unable to load education directory (HTTP ${res.status}).`);
-  }
-  return data;
+  const apiJson = await fetchApiJsonOrNull(`${API_BASE}/api/public/education?${params.toString()}`);
+  if (apiJson) return apiJson;
+
+  const full = await fetchPublicFacilitiesDirectory({ districtId, mandalId, panchayatId });
+  return { items: full?.byCategory?.education || [] };
 }
 
 export async function fetchPublicFacilitiesDirectory({
@@ -94,12 +124,61 @@ export async function fetchPublicFacilitiesDirectory({
   if (districtId) params.set('districtId', districtId);
   if (mandalId) params.set('mandalId', mandalId);
   if (panchayatId) params.set('panchayatId', panchayatId);
-  const res = await fetch(`${API_BASE}/api/public/facilities?${params.toString()}`);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || `Unable to load facilities directory (HTTP ${res.status}).`);
-  }
-  return data;
+  const apiJson = await fetchApiJsonOrNull(`${API_BASE}/api/public/facilities?${params.toString()}`);
+  if (apiJson) return apiJson;
+
+  const byCategory = {};
+  RTDB_FACILITY_CATEGORIES.forEach((k) => {
+    byCategory[k] = [];
+  });
+
+  const dTok = normGeo(districtId);
+  const mTok = normGeo(mandalId);
+  const pTok = normGeo(panchayatId);
+
+  const snaps = await Promise.all(
+    RTDB_FACILITY_CATEGORIES.map((k) =>
+      get(query(ref(database, `vms/modules/${k}`), orderByChild('visibility'), equalTo('public'))).catch(
+        () => null
+      )
+    )
+  );
+
+  snaps.forEach((snap, idx) => {
+    const key = RTDB_FACILITY_CATEGORIES[idx];
+    if (!snap?.exists()) return;
+    Object.entries(snap.val() || {}).forEach(([id, item]) => {
+      if (!item || String(item.status || 'published').toLowerCase() !== 'published') return;
+      const sc = String(item.scopeLevel || (item.panchayatId || item.villageId ? 'village' : 'state')).toLowerCase();
+      if (pTok) {
+        const mVil = normGeo(item.panchayatId || item.villageId) === pTok;
+        const mMnd = sc === 'mandal' && normGeo(item.mandalId) === mTok;
+        const mDist = sc === 'district' && normGeo(item.districtId) === dTok;
+        const mState = sc === 'state' || sc === 'higher_admin';
+        if (!mVil && !mMnd && !mDist && !mState) return;
+      }
+      byCategory[key].push({
+        recordId: item.recordId || id,
+        title: item.title || item.name || key,
+        facilityType: item.facilityType || item.category || key,
+        description: item.description || '',
+        establishedYear: item.establishedYear || '',
+        managementType: item.managementType || '',
+        officeAddress: item.officeAddress || item.location || '',
+        officePhone: item.officePhone || item.contact || '',
+        officeEmail: item.officeEmail || '',
+        officialUrl: item.officialUrl || '',
+        timings: item.timings || '',
+        headName: item.headName || '',
+        capacity: item.studentStrength || item.capacity || item.count || '',
+        amenities: Array.isArray(item.amenities) ? item.amenities : [],
+        photos: normPhotos(item.photos, item.photoUrl || item.imageUrl, item.title || item.name),
+        updatedAt: item.updatedAt || item.publishedAt || item.createdAt || '',
+      });
+    });
+  });
+
+  return { byCategory };
 }
 
 export async function fetchEmployeeFacilities({ categoryKey = 'education', search = '' } = {}) {
@@ -311,10 +390,93 @@ export async function fetchPublicAboutPanchayat({ districtId, mandalId, panchaya
   if (districtId) params.set('districtId', districtId);
   if (mandalId) params.set('mandalId', mandalId);
   if (panchayatId) params.set('panchayatId', panchayatId);
-  const res = await fetch(`${API_BASE}/api/public/about-panchayat?${params.toString()}`);
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Failed to load About Panchayat details.');
-  return data;
+  const apiJson = await fetchApiJsonOrNull(`${API_BASE}/api/public/about-panchayat?${params.toString()}`);
+  if (apiJson) return apiJson;
+
+  const [aboutSnap, adminDir] = await Promise.all([
+    panchayatId
+      ? get(ref(database, `vms/webManagement/villages/${panchayatId}/aboutPanchayatProfile`)).catch(
+          () => null
+        )
+      : Promise.resolve(null),
+    fetchPublicAdministrationDirectory({ districtId, mandalId, panchayatId }).catch(() => null),
+  ]);
+
+  const gov = adminDir?.panchayatAdministration?.governingBody || [];
+  const sarpanch =
+    gov.find((g) => g.roleKey === 'sarpanch' || (/sarpanch/i.test(g.designationTitle || '') && !/upa|vice/i.test(g.designationTitle || ''))) ||
+    null;
+  const upaSarpanch =
+    gov.find((g) => g.roleKey === 'upa_sarpanch' || /upa|vice/i.test(g.designationTitle || '')) || null;
+  const secretary =
+    gov.find((g) => g.roleKey === 'secretary' || /secretary/i.test(g.designationTitle || '')) || null;
+  const wardMembers = (adminDir?.panchayatAdministration?.wardMembers || []).map((w, idx) => ({
+    sno: idx + 1,
+    recordId: w.recordId || `ward_${idx + 1}`,
+    wardNumber:
+      w.assignedWard ||
+      String(w.constituency || '').replace(/^Ward\s*/i, '').trim() ||
+      String(idx + 1),
+    fullName: w.fullName || '',
+    gender: w.gender || '',
+    qualification: w.educationQualification || '',
+    phoneNumber: w.mobileNumber || '',
+    photoUrl: w.photoUrl || null,
+  }));
+
+  return {
+    hierarchy: {
+      districtId,
+      districtName: districtId,
+      mandalId,
+      mandalName: mandalId,
+      villageId: panchayatId,
+      villageName: panchayatId,
+    },
+    aboutProfile: aboutSnap?.exists() ? aboutSnap.val() : null,
+    localAdministration: {
+      sarpanch: sarpanch
+        ? {
+            fullName: sarpanch.fullName || '',
+            designationTitle: sarpanch.designationTitle || 'Panchayat Sarpanch',
+            gender: sarpanch.gender || '',
+            educationQualification: sarpanch.educationQualification || '',
+            phoneNumber: sarpanch.mobileNumber || '',
+            emailId: sarpanch.emailId || '',
+            photoUrl: sarpanch.photoUrl || null,
+          }
+        : null,
+      upaSarpanch: upaSarpanch
+        ? {
+            fullName: upaSarpanch.fullName || '',
+            designationTitle: upaSarpanch.designationTitle || 'Upa-Sarpanch',
+            assignedWard: upaSarpanch.assignedWard || '',
+            gender: upaSarpanch.gender || '',
+            educationQualification: upaSarpanch.educationQualification || '',
+            phoneNumber: upaSarpanch.mobileNumber || '',
+            emailId: upaSarpanch.emailId || '',
+            photoUrl: upaSarpanch.photoUrl || null,
+          }
+        : null,
+      secretary: secretary
+        ? {
+            fullName: secretary.fullName || '',
+            designationTitle: secretary.designationTitle || 'Panchayat Secretary',
+            gender: secretary.gender || '',
+            educationQualification: secretary.educationQualification || '',
+            phoneNumber: secretary.mobileNumber || '',
+            emailId: secretary.emailId || '',
+            photoUrl: secretary.photoUrl || null,
+          }
+        : null,
+      wardMembers,
+      source: 'local-administration',
+    },
+    constituencies: adminDir?.higherAdministration?.constituencies || {
+      assembly: [],
+      parliamentary: [],
+    },
+  };
 }
 
 export async function fetchEmployeeAboutPanchayat(scopeParams = {}) {

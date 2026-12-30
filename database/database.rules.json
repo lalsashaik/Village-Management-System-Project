@@ -321,7 +321,20 @@
       ".write": "auth != null && auth.token.admin === true",
       "cheif-roles": {
         ".read": "true"
+      },
+      "history": {
+        ".read": "true"
       }
+    },
+
+    "panchayat-staff": {
+      ".read": true,
+      ".write": "auth != null && auth.token.admin === true"
+    },
+
+    "sachivalayam-staff": {
+      ".read": true,
+      ".write": "auth != null && auth.token.admin === true"
     },
 
     "higher-admin-data": {

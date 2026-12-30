@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: vms-ap-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FRONTEND_ORIGIN
+        value: https://vms-ap.web.app
+      - key: CORS_ORIGINS
+        value: https://vms-ap.web.app,https://vms-ap.firebaseapp.com
+      - key: FIREBASE_DATABASE_URL
+        value: https://vms-ap-default-rtdb.asia-southeast1.firebasedatabase.app
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: GOOGLE_DRIVE_AUTH_MODE
+        value: oauth2
+      - key: VMS_DRIVE_ROOT_FOLDER_ID
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_DRIVE_REFRESH_TOKEN
+        sync: false
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "465"
+      - key: SMTP_SECURE
+        value: "true"
+      - key: SMTP_USER
+        value: lalsacomputers@gmail.com
+      - key: MAIL_FROM_EMAIL
+        value: lalsacomputers@gmail.com
+      - key: SMTP_PASS
+        sync: false

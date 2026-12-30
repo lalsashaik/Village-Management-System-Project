@@ -1,5 +1,6 @@
 import { ref, get, query, orderByChild, equalTo } from 'firebase/database';
 import { auth, database } from '../config/firebase';
+import { fetchApiJsonOrNull } from '../utils/apiResponse';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -130,18 +131,13 @@ export async function fetchPublicAnnouncements({ districtId, mandalId, panchayat
     // Fallback to public API endpoint
   }
 
-  try {
-    const qs = new URLSearchParams();
-    if (districtId) qs.set('districtId', districtId);
-    if (mandalId) qs.set('mandalId', mandalId);
-    if (panchayatId) qs.set('panchayatId', panchayatId);
-    const res = await fetch(apiUrl(`/public/announcements?${qs.toString()}`));
-    if (res.ok) {
-      const json = await res.json();
-      return { items: json.items || [], error: null };
-    }
-  } catch {
-    // Server offline
+  const qs = new URLSearchParams();
+  if (districtId) qs.set('districtId', districtId);
+  if (mandalId) qs.set('mandalId', mandalId);
+  if (panchayatId) qs.set('panchayatId', panchayatId);
+  const json = await fetchApiJsonOrNull(apiUrl(`/public/announcements?${qs.toString()}`));
+  if (json) {
+    return { items: json.items || [], error: null };
   }
 
   return { items: [], error: null };
@@ -169,18 +165,13 @@ export async function fetchPublicNewsEvents({ districtId, mandalId, panchayatId 
     // Fallback to public API endpoint
   }
 
-  try {
-    const qs = new URLSearchParams();
-    if (districtId) qs.set('districtId', districtId);
-    if (mandalId) qs.set('mandalId', mandalId);
-    if (panchayatId) qs.set('panchayatId', panchayatId);
-    const res = await fetch(apiUrl(`/public/news-events?${qs.toString()}`));
-    if (res.ok) {
-      const json = await res.json();
-      return { items: json.items || [], error: null };
-    }
-  } catch {
-    // Server offline
+  const qs = new URLSearchParams();
+  if (districtId) qs.set('districtId', districtId);
+  if (mandalId) qs.set('mandalId', mandalId);
+  if (panchayatId) qs.set('panchayatId', panchayatId);
+  const json = await fetchApiJsonOrNull(apiUrl(`/public/news-events?${qs.toString()}`));
+  if (json) {
+    return { items: json.items || [], error: null };
   }
 
   return { items: [], error: null };

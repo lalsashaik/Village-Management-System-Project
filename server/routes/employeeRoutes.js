@@ -14,6 +14,16 @@ import {
   updateEmployeeAccount,
   updateSelfEmployeeProfile,
 } from '../services/employeeDirectoryService.js';
+import {
+  confirmPasswordResetWithOtp,
+  requestPasswordResetOtp,
+  verifyPasswordResetOtp,
+} from '../services/passwordOtpService.js';
+import {
+  getMailServiceStatus,
+  saveMailSettings,
+  sendEmployeeAlertEmail,
+} from '../services/mailService.js';
 
 const router = express.Router();
 const profileUpload = multer({
@@ -29,6 +39,101 @@ router.post('/auth/resolve-identifier', async (req, res) => {
   try {
     const result = await resolveLoginEmailByIdentifier(req.body?.identifier);
     return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Forgot Password Step 1: Send 6-digit OTP from official mail (lalsacomputers@gmail.com)
+ */
+router.post('/auth/forgot-password/request-otp', async (req, res) => {
+  try {
+    const result = await requestPasswordResetOtp(req.body?.identifier);
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Forgot Password Step 2: Verify 6-digit OTP & obtain single-use reset token
+ */
+router.post('/auth/forgot-password/verify-otp', async (req, res) => {
+  try {
+    const result = await verifyPasswordResetOtp(req.body?.identifier, req.body?.otp);
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Forgot Password Step 3: Change password after OTP verification
+ */
+router.post('/auth/forgot-password/confirm', async (req, res) => {
+  try {
+    const result = await confirmPasswordResetWithOtp({
+      identifier: req.body?.identifier,
+      resetToken: req.body?.resetToken,
+      newPassword: req.body?.newPassword,
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * Official Mail & Alert Server Configuration (Super Admin only)
+ */
+router.get('/mail/status', requireAuthenticatedEmployee, async (req, res) => {
+  if (req.employee.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only Super Admin can inspect mail server settings.' });
+  }
+  const status = await getMailServiceStatus();
+  return res.json(status);
+});
+
+router.put('/mail/settings', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const status = await saveMailSettings({
+      actorEmployee: req.employee,
+      senderEmail: req.body?.senderEmail,
+      senderName: req.body?.senderName,
+      smtpUser: req.body?.smtpUser,
+      smtpPass: req.body?.smtpPass,
+      smtpHost: req.body?.smtpHost,
+      smtpPort: req.body?.smtpPort,
+    });
+    return res.json({ status, message: 'Official Gmail SMTP settings verified and saved.' });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post('/mail/test', requireAuthenticatedEmployee, async (req, res) => {
+  if (req.employee.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Only Super Admin can send mail server tests.' });
+  }
+  try {
+    const targetEmail = String(req.body?.to || req.employee.email || '').trim();
+    const sent = await sendEmployeeAlertEmail({
+      to: targetEmail,
+      displayName: req.employee.displayName || 'Super Admin',
+      employeeId: req.employee.employeeId || '',
+      title: 'Official Mail & OTP Server Verification',
+      message:
+        'This is a live test alert confirming that OTP password resets and employee portal notifications are active.',
+      details: [
+        { label: 'Triggered By', value: `${req.employee.displayName} (${req.employee.employeeId || 'Super Admin'})` },
+        { label: 'Timestamp (IST)', value: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) },
+      ],
+    });
+    return res.json({
+      ok: true,
+      message: `Test email sent successfully from ${sent.senderEmail} to ${targetEmail}.`,
+    });
   } catch (err) {
     return res.status(err.statusCode || 400).json({ error: err.message });
   }

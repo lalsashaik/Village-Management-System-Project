@@ -4,6 +4,7 @@ import { signEmployeeMediaUrl } from '../config/mediaSigning.js';
 import { authorizeEmployeeTarget, getRoleDefinition, normalizeRoleKey } from '../config/roles.js';
 import { resolveFirebaseLocationHierarchy } from './rtdbLocationResolver.js';
 import { appendAuditLog } from './fileManagementService.js';
+import { sendEmployeeAlertEmail } from './mailService.js';
 
 export function isValidNineDigitId(value) {
   return /^\d{9}$/.test(String(value || '').trim());
@@ -522,6 +523,27 @@ export async function relieveEmployeeByNumber({
     }. Remarks: ${relievedSnapshot.remarks}`,
   });
 
+  if (target.email) {
+    sendEmployeeAlertEmail({
+      to: target.email,
+      displayName: target.displayName,
+      employeeId: target.employeeId,
+      title: 'Relieved for Transfer / Reassignment',
+      message: 'Your Employee Portal posting has been marked as Relieved for transfer.',
+      details: [
+        {
+          label: 'Previous Office',
+          value:
+            [relievedSnapshot.villageId, relievedSnapshot.mandalId, relievedSnapshot.districtId]
+              .filter(Boolean)
+              .join(' > ') || 'AP Office',
+        },
+        { label: 'Processed By', value: actorEmployee.displayName || actorEmployee.email },
+        { label: 'Remarks', value: relievedSnapshot.remarks },
+      ],
+    }).catch(() => null);
+  }
+
   return toSafeEmployeeDto(target.uid, nextProfile);
 }
 
@@ -677,6 +699,26 @@ export async function assignEmployeeToNewOfficeByNumber({
     locationInfo: resolvedLocation,
     details: `Posted ${target.displayName} (ID: ${target.employeeId}) as ${nextRoleDef.label} (${nextDept}) at ${resolvedLocation.villageName}, ${resolvedLocation.mandalName}, ${resolvedLocation.districtName}.`,
   });
+
+  if (nextProfile.email) {
+    sendEmployeeAlertEmail({
+      to: nextProfile.email,
+      displayName: nextProfile.displayName,
+      employeeId: target.employeeId,
+      title: 'New Office Posting Confirmed',
+      message: 'Your transfer/posting to a new office jurisdiction is now active on Mana Ooru VMS-AP.',
+      details: [
+        { label: 'Role', value: `${nextRoleDef.label} (${nextDept})` },
+        {
+          label: 'Office Jurisdiction',
+          value: [resolvedLocation.villageName, resolvedLocation.mandalName, resolvedLocation.districtName]
+            .filter(Boolean)
+            .join(', '),
+        },
+        { label: 'Issued By', value: actorEmployee.displayName || actorEmployee.email },
+      ],
+    }).catch(() => null);
+  }
 
   return toSafeEmployeeDto(target.uid, nextProfile);
 }
@@ -838,6 +880,27 @@ export async function assignNewEmployeeByAdmin({
     locationInfo: resolvedLoc,
     details: `Created/assigned 9-digit Employee ID ${employeeId} to ${nextProfile.displayName} (${targetRoleDef.label}).`,
   });
+
+  if (nextProfile.email) {
+    sendEmployeeAlertEmail({
+      to: nextProfile.email,
+      displayName: nextProfile.displayName,
+      employeeId,
+      title: 'Employee Portal Account Activated',
+      message:
+        'Your official Mana Ooru VMS-AP Employee Portal account has been created/linked. You can sign in with your 9-digit User ID or official email.',
+      details: [
+        { label: '9-Digit User ID', value: employeeId },
+        { label: 'Assigned Role', value: `${targetRoleDef.label} (${resolvedDept})` },
+        {
+          label: 'Jurisdiction',
+          value:
+            [resolvedLoc.villageId, resolvedLoc.mandalId, resolvedLoc.districtId].filter(Boolean).join(', ') ||
+            'Andhra Pradesh (Statewide)',
+        },
+      ],
+    }).catch(() => null);
+  }
 
   return toSafeEmployeeDto(userRecord.uid, nextProfile);
 }
@@ -1073,6 +1136,20 @@ export async function toggleEmployeeAccountStatus({ targetUid, status, actorEmpl
     }) to "${nextStatus}".`,
   });
 
+  if (existing.email) {
+    sendEmployeeAlertEmail({
+      to: existing.email,
+      displayName: existing.displayName,
+      employeeId: existing.employeeId || '',
+      title: `Employee Account ${nextStatus === 'active' ? 'Activated' : 'Deactivated'}`,
+      message: `Your Employee Portal account access has been marked as ${nextStatus.toUpperCase()} by an administrator.`,
+      details: [
+        { label: 'Account Status', value: nextStatus.toUpperCase() },
+        { label: 'Updated By', value: actorEmployee.displayName || actorEmployee.email },
+      ],
+    }).catch(() => null);
+  }
+
   return toSafeEmployeeDto(targetUid, { ...existing, status: nextStatus, updatedAt: now });
 }
 
@@ -1124,10 +1201,24 @@ export async function initiateEmployeePasswordReset({ targetUid, actorEmployee }
     details: `Generated Firebase password reset link for ${target.displayName} (${email}).`,
   });
 
+  sendEmployeeAlertEmail({
+    to: email,
+    displayName: target.displayName,
+    employeeId: target.employeeId || '',
+    title: 'Administrator Password Reset Notification',
+    message:
+      'An administrator initiated a password reset for your Employee Portal account. You can use the reset link below or use Forgot Password (6-digit Email OTP) on the login page.',
+    details: [
+      { label: 'Official Email', value: email },
+      { label: 'Initiated By', value: actorEmployee.displayName || actorEmployee.email },
+      { label: 'Reset Link', value: resetLink },
+    ],
+  }).catch(() => null);
+
   return {
     email,
     resetLink,
-    message: `Secure Firebase password reset link generated for ${email}.`,
+    message: `Secure Firebase password reset link generated and alerted for ${email}.`,
   };
 }
 

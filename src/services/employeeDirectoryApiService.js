@@ -96,3 +96,54 @@ export async function updateSelfProfile(payload) {
   });
   return data.employee;
 }
+
+/* ==================== PUBLIC 6-DIGIT OTP PASSWORD RESET ==================== */
+
+async function requestPublicAuthJson(path, body) {
+  const res = await fetch(`${API_BASE}/api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
+  }
+  return data;
+}
+
+export async function requestPasswordResetOtpApi(identifier) {
+  return requestPublicAuthJson('/auth/forgot-password/request-otp', { identifier });
+}
+
+export async function verifyPasswordResetOtpApi(identifier, otp) {
+  return requestPublicAuthJson('/auth/forgot-password/verify-otp', { identifier, otp });
+}
+
+export async function confirmPasswordResetWithOtpApi({ identifier, resetToken, newPassword }) {
+  return requestPublicAuthJson('/auth/forgot-password/confirm', {
+    identifier,
+    resetToken,
+    newPassword,
+  });
+}
+
+/* ==================== SUPER ADMIN OFFICIAL MAIL SETTINGS ==================== */
+
+export async function fetchMailServerStatus() {
+  return requestEmployeeApi('/mail/status');
+}
+
+export async function updateMailServerSettings(payload) {
+  return requestEmployeeApi('/mail/settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendMailServerTest(to = '') {
+  return requestEmployeeApi('/mail/test', {
+    method: 'POST',
+    body: JSON.stringify({ to }),
+  });
+}

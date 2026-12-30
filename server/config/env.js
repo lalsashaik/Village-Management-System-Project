@@ -42,6 +42,19 @@ export const serverConfig = {
     maxFileSizeBytes: (Number.isFinite(maxMb) && maxMb > 0 ? maxMb : 10) * 1024 * 1024,
     maxFilesPerBatch: 10,
   },
+  mail: {
+    smtpHost: (process.env.SMTP_HOST || 'smtp.gmail.com').trim(),
+    smtpPort: Number(process.env.SMTP_PORT || 465),
+    smtpSecure: String(process.env.SMTP_SECURE || 'true').toLowerCase() !== 'false',
+    smtpUser: (process.env.SMTP_USER || process.env.MAIL_FROM_EMAIL || 'lalsacomputers@gmail.com')
+      .trim()
+      .toLowerCase(),
+    smtpPass: (process.env.SMTP_PASS || '').replace(/\s+/g, '').trim(),
+    senderEmail: (process.env.MAIL_FROM_EMAIL || process.env.SMTP_USER || 'lalsacomputers@gmail.com')
+      .trim()
+      .toLowerCase(),
+    senderName: (process.env.MAIL_FROM_NAME || 'Mana Ooru • VMS-AP Official Alerts').trim(),
+  },
 };
 
 export default serverConfig;

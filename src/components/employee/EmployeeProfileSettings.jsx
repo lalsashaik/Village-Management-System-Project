@@ -7,8 +7,10 @@ import {
   Clock3,
   KeyRound,
   Lock,
+  Mail,
   MapPin,
   PencilLine,
+  Send,
   Shield,
   UploadCloud,
   User,
@@ -17,7 +19,10 @@ import {
 } from 'lucide-react';
 import { DEPARTMENT_OPTIONS } from '../../config/rolesConfig';
 import {
+  fetchMailServerStatus,
   resetEmployeePasswordById,
+  sendMailServerTest,
+  updateMailServerSettings,
   updateSelfProfile,
 } from '../../services/employeeDirectoryApiService';
 import { Button } from '../common/Button';
@@ -41,6 +46,70 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
   const [resetResult, setResetResult] = useState(null);
   const [feedback, setFeedback] = useState(null);
   const fileRef = useRef(null);
+
+  // Official Mail & OTP Settings (Super Admin only)
+  const [mailStatus, setMailStatus] = useState(null);
+  const [mailSenderEmail, setMailSenderEmail] = useState('lalsacomputers@gmail.com');
+  const [mailSenderName, setMailSenderName] = useState('Mana Ooru • VMS-AP Official Alerts');
+  const [mailAppPassword, setMailAppPassword] = useState('');
+  const [mailTestRecipient, setMailTestRecipient] = useState('');
+  const [mailBusy, setMailBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let active = true;
+    fetchMailServerStatus()
+      .then((status) => {
+        if (!active || !status) return;
+        setMailStatus(status);
+        if (status.senderEmail) setMailSenderEmail(status.senderEmail);
+        if (status.senderName) setMailSenderName(status.senderName);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin]);
+
+  const handleSaveMailConfig = async (e) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    setMailBusy(true);
+    setFeedback(null);
+    try {
+      const res = await updateMailServerSettings({
+        senderEmail: mailSenderEmail.trim() || 'lalsacomputers@gmail.com',
+        smtpUser: mailSenderEmail.trim() || 'lalsacomputers@gmail.com',
+        senderName: mailSenderName.trim(),
+        smtpPass: mailAppPassword.trim(),
+      });
+      setMailStatus(res.status || res);
+      setMailAppPassword('');
+      setFeedback({
+        type: 'success',
+        text: res.message || 'Official Gmail SMTP settings verified and saved.',
+      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to verify Gmail SMTP credentials.' });
+    } finally {
+      setMailBusy(false);
+    }
+  };
+
+  const handleSendTestMail = async () => {
+    if (!isSuperAdmin) return;
+    setMailBusy(true);
+    setFeedback(null);
+    try {
+      const target = mailTestRecipient.trim() || employee?.email || mailSenderEmail;
+      const res = await sendMailServerTest(target);
+      setFeedback({ type: 'success', text: res.message });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.message || 'Failed to send test alert email.' });
+    } finally {
+      setMailBusy(false);
+    }
+  };
 
   useEffect(() => {
     setDisplayName(employee?.displayName || '');
@@ -483,6 +552,110 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
             </Button>
           </div>
         </form>
+      )}
+
+      {isSuperAdmin && (
+        <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-[#0B4EA2]">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold text-[#1E293B]">
+                    Official Mail Server &amp; Employee Alerts
+                  </h3>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                      mailStatus?.configured
+                        ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
+                        : 'border-amber-200 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {mailStatus?.configured ? 'SMTP Connected' : 'App Password Needed'}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-[#64748B]">
+                  Sends 6-digit password reset OTPs and staff/workflow alerts from{' '}
+                  <strong className="text-[#1E293B]">
+                    {mailStatus?.senderEmail || 'lalsacomputers@gmail.com'}
+                  </strong>
+                  .
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleSaveMailConfig} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label className="block text-xs font-semibold text-[#1E293B]">
+                Sender Gmail Address *
+              </label>
+              <input
+                type="email"
+                required
+                value={mailSenderEmail}
+                onChange={(e) => setMailSenderEmail(e.target.value)}
+                placeholder="lalsacomputers@gmail.com"
+                className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#1E293B]">
+                Display Sender Name
+              </label>
+              <input
+                type="text"
+                value={mailSenderName}
+                onChange={(e) => setMailSenderName(e.target.value)}
+                placeholder="Mana Ooru • VMS-AP Official Alerts"
+                className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#1E293B]">
+                Gmail 16-Digit App Password {mailStatus?.hasAppPassword ? '(Leave blank to keep existing)' : '*'}
+              </label>
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={mailAppPassword}
+                onChange={(e) => setMailAppPassword(e.target.value)}
+                placeholder={mailStatus?.hasAppPassword ? '•••••••••••••••• (Configured)' : 'xxxx xxxx xxxx xxxx'}
+                className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs font-mono"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2E8F0] pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="email"
+                  value={mailTestRecipient}
+                  onChange={(e) => setMailTestRecipient(e.target.value)}
+                  placeholder={`Test email recipient (default: ${employee?.email || 'lalsacomputers@gmail.com'})`}
+                  className="w-64 rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={Send}
+                  onClick={handleSendTestMail}
+                  disabled={mailBusy || !mailStatus?.configured}
+                >
+                  Send Test Alert
+                </Button>
+              </div>
+
+              <Button type="submit" size="sm" disabled={mailBusy}>
+                {mailBusy ? 'Verifying & Saving...' : 'Verify & Save Mail Config'}
+              </Button>
+            </div>
+          </form>
+        </section>
       )}
     </div>
   );

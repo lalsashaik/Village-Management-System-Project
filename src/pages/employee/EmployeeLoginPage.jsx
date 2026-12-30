@@ -18,6 +18,7 @@ import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
 import { useFeedback } from '../../context/FeedbackContext';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { Button } from '../../components/common/Button';
+import { ForgotPasswordOtpModal } from '../../components/employee/ForgotPasswordOtpModal';
 
 export function EmployeeLoginPage() {
   const {
@@ -29,7 +30,6 @@ export function EmployeeLoginPage() {
     clearSessionExpiredNotice,
     signIn,
     signOut,
-    requestPasswordReset,
   } = useEmployeeAuth();
   const { beginAction, endAction, showSuccess } = useFeedback();
   const navigate = useNavigate();
@@ -38,7 +38,7 @@ export function EmployeeLoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [forgotModalOpen, setForgotModalOpen] = useState(false);
   const [error, setError] = useState(null);
   const [infoMsg, setInfoMsg] = useState(null);
 
@@ -94,25 +94,10 @@ export function EmployeeLoginPage() {
     }
   };
 
-  const handleForgotPassword = async () => {
+  const handleForgotPassword = () => {
     setError(null);
     setInfoMsg(null);
-    if (!identifier.trim()) {
-      setError('Enter your 9-digit User ID (e.g., 260150000) or Official Email first, then click Forgot Password.');
-      return;
-    }
-    setResetting(true);
-    const actId = beginAction('Sending Password Reset Link...');
-    try {
-      const res = await requestPasswordReset(identifier);
-      setInfoMsg(res.message);
-      showSuccess('Reset Email Sent', res.message);
-    } catch (err) {
-      setError(err?.message || 'Unable to send password reset email.');
-    } finally {
-      endAction(actId);
-      setResetting(false);
-    }
+    setForgotModalOpen(true);
   };
 
   const cm = officials?.chiefMinister || {
@@ -415,10 +400,9 @@ export function EmployeeLoginPage() {
               <button
                 type="button"
                 onClick={handleForgotPassword}
-                disabled={resetting}
-                className="cursor-pointer text-xs font-bold text-[#0B4EA2] transition-colors hover:text-[#083D80] hover:underline disabled:opacity-60"
+                className="cursor-pointer text-xs font-bold text-[#0B4EA2] transition-colors hover:text-[#083D80] hover:underline"
               >
-                {resetting ? 'Sending Reset Email...' : 'Forgot Password?'}
+                Forgot Password?
               </button>
             </div>
 
@@ -442,6 +426,18 @@ export function EmployeeLoginPage() {
           <span className="font-bold text-[#334155]">Developed By LALSA SHAIK</span>
         </footer>
       </section>
+
+      <ForgotPasswordOtpModal
+        open={forgotModalOpen}
+        initialIdentifier={identifier}
+        onClose={() => setForgotModalOpen(false)}
+        onCompleted={(usedIdentifier) => {
+          if (usedIdentifier) setIdentifier(usedIdentifier);
+          setPassword('');
+          setInfoMsg('Password updated via 6-digit OTP. Sign in with your new password.');
+          showSuccess('Password Changed', 'Your password has been updated. Sign in below.');
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { equalTo, get, orderByChild, query, ref } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
+import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 import { fetchPublicAdministrationDirectory } from './administrationApiService';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -23,9 +24,10 @@ function normGeo(v) {
 function normPhotos(rawPhotos, fallbackUrl, caption = '') {
   const list = [];
   const push = (item) => {
-    const url = typeof item === 'string' ? item : item?.imageUrl || item?.photoUrl || '';
+    const raw = typeof item === 'string' ? item : item?.imageUrl || item?.photoUrl || '';
+    const url = resolvePublicMediaUrl(raw, item?.driveFileId || item?.fileId);
     if (!url) return;
-    list.push({ imageUrl: url, caption: item?.caption || caption });
+    list.push({ imageUrl: url, driveFileId: item?.driveFileId || item?.fileId || '', caption: item?.caption || caption });
   };
   if (Array.isArray(rawPhotos)) rawPhotos.forEach(push);
   else if (rawPhotos && typeof rawPhotos === 'object') Object.values(rawPhotos).forEach(push);

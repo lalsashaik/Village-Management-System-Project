@@ -17,6 +17,7 @@ import fallbackVillageHero from '../../assets/images/village-hero.svg';
 import { Button } from '../common/Button';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { scrollToSection } from '../../utils/scrollUtils';
+import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 /**
  * Full-width Desktop Panchayat Showcase:
@@ -96,7 +97,18 @@ export function PanchayatHero({
 
   const currentSlide = slides[activeIndex] || slides[0];
   const currentKey = currentSlide?.imageId || `slide-${activeIndex}`;
-  const currentSrc = failedIds[currentKey] ? fallbackVillageHero : currentSlide?.imageUrl;
+  const failStage = failedIds[currentKey] || 0;
+  const primarySlideSrc = resolvePublicMediaUrl(currentSlide?.imageUrl, currentSlide?.driveFileId);
+  const thumbFallbackSrc = getDriveFallbackThumbnailUrl(
+    currentSlide?.imageUrl,
+    currentSlide?.driveFileId
+  );
+  const currentSrc =
+    failStage === 2
+      ? fallbackVillageHero
+      : failStage === 1 && thumbFallbackSrc
+      ? thumbFallbackSrc
+      : primarySlideSrc || fallbackVillageHero;
 
   const slideScope = String(currentSlide?.scopeLevel || '').toLowerCase();
   const slideCatLower = String(currentSlide?.category || '').toLowerCase();
@@ -201,13 +213,7 @@ export function PanchayatHero({
     <div
       className={`relative border-y border-emerald-950/20 bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] py-2 text-white ${wrapperClassName}`}
     >
-      <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-3 sm:px-5 lg:px-6">
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#F59E0B] px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#14532D] shadow-2xs">
-          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#14532D]" />
-          <Megaphone className="h-3 w-3" aria-hidden="true" />
-          <span>{t('Live Updates')}</span>
-        </span>
-
+      <div className="mx-auto flex max-w-[1440px] items-center px-3 sm:px-5 lg:px-6">
         <div className="relative flex-1 overflow-hidden">
           <div className="vms-animate-marquee items-center text-xs font-semibold tracking-wide text-emerald-50 sm:text-sm">
             {[0, 1].map((dupIdx) => (
@@ -276,7 +282,13 @@ export function PanchayatHero({
                   }
                 }}
                 onError={() =>
-                  setFailedIds((prev) => ({ ...prev, [currentKey]: true }))
+                  setFailedIds((prev) => {
+                    const curr = prev[currentKey] || 0;
+                    if (curr === 0 && thumbFallbackSrc && thumbFallbackSrc !== primarySlideSrc) {
+                      return { ...prev, [currentKey]: 1 };
+                    }
+                    return { ...prev, [currentKey]: 2 };
+                  })
                 }
                 className={`relative z-10 h-full w-full transition-all duration-700 ${
                   isPortraitOrUltraWide

@@ -9,6 +9,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { scrollToSection } from '../../utils/scrollUtils';
+import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 const PANCHAYAT_NAV_ITEMS = [
   { id: 'home', label: 'Home', targetSection: 'panchayat-hero', routeSuffix: '', implemented: true },
@@ -136,11 +137,22 @@ export function PanchayatHeader({
     return `${clean} ${suffix}`;
   };
 
-  const districtTe = withSuffix(districtBase || district?.districtNameTe || district?.districtName || '', 'జిల్లా');
-  const mandalTe = withSuffix(mandalBase || mandal?.mandalNameTe || mandal?.mandalName || '', 'మండలం');
-  const villageTe = withSuffix(villageBase || panchayat?.panchayatNameTe || panchayat?.panchayatName || '', 'గ్రామం', 'గ్రామం');
+  const districtTe = withSuffix(
+    district?.districtNameTe || districtBase || district?.districtName || '',
+    'జిల్లా'
+  );
+  const mandalTe = withSuffix(
+    mandal?.mandalNameTe || mandalBase || mandal?.mandalName || '',
+    'మండలం'
+  );
+  const villageTe = withSuffix(
+    panchayat?.panchayatNameTe || villageBase || panchayat?.panchayatName || '',
+    'గ్రామం',
+    'గ్రామం'
+  );
+  const mobileLocationTe = [districtTe, mandalTe, villageTe].filter(Boolean).join(' • ');
   const locationLine = isTelugu
-    ? [districtTe, mandalTe, villageTe].filter(Boolean).join(' • ')
+    ? mobileLocationTe
     : [district?.districtNameTe ? withSuffix(district.districtNameTe, 'జిల్లా') : district?.districtName, mandal?.mandalNameTe ? withSuffix(mandal.mandalNameTe, 'మండలం') : mandal?.mandalName, panchayat?.panchayatNameTe ? withSuffix(panchayat.panchayatNameTe, 'గ్రామం', 'గ్రామం') : panchayat?.panchayatName].filter(Boolean).join(' • ');
 
   const handleNavItem = (item, parentId = null) => {
@@ -206,29 +218,30 @@ export function PanchayatHeader({
             </Link>
           </div>
 
-          {/* Center: AP Logo sized to match the full header ribbon height */}
+          {/* Center: AP Logo + Mobile Compact Wrap Stack / Full Desktop Title */}
           <Link
             to={resolvedBaseUrl || '/public'}
-            className="inline-flex min-w-0 items-center justify-center gap-3 rounded-xl px-2 py-0.5 transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#F59E0B] sm:gap-4"
+            className="inline-flex min-w-0 items-center justify-start gap-2.5 rounded-xl px-1 py-0.5 transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#F59E0B] sm:justify-center sm:gap-4 sm:px-2"
           >
             <img
               src={apLogo}
               alt="Government of Andhra Pradesh Logo"
-              className="h-14 w-14 shrink-0 object-contain sm:h-[4.75rem] sm:w-[4.75rem] lg:h-[5.5rem] lg:w-[5.5rem]"
+              className="h-12 w-12 shrink-0 object-contain sm:h-[4.75rem] sm:w-[4.75rem] lg:h-[5.5rem] lg:w-[5.5rem]"
             />
-            <div className="min-w-0 text-center leading-tight">
-              <h1 className="font-telugu-display text-3xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-4xl lg:text-[2.35rem]">
+            <div className="min-w-0 text-left leading-tight sm:text-center">
+              <h1 className="font-telugu-display text-2xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-4xl lg:text-[2.35rem]">
                 మన ఊరు
               </h1>
-              <p className="font-telugu mt-0.5 text-xs font-bold text-[#D97706] sm:text-sm">
+              <p className="font-telugu mt-0.5 text-[11px] font-bold text-[#D97706] sm:text-sm">
                 అన్ని సేవలు &bull; ఒకే చోట
               </p>
               {locationLine && (
-                <p className="font-telugu mt-0.5 truncate text-xs font-semibold text-[#1E293B] sm:text-sm">
-                  {locationLine}
+                <p className="font-telugu mt-0.5 whitespace-normal break-words text-[11px] font-semibold leading-snug text-[#1E293B] sm:text-sm sm:leading-tight">
+                  <span className="sm:hidden">{mobileLocationTe || locationLine}</span>
+                  <span className="hidden sm:inline">{locationLine}</span>
                 </p>
               )}
-              <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#166534] sm:text-xs">
+              <p className="mt-0.5 hidden text-[10px] font-bold uppercase tracking-[0.18em] text-[#166534] sm:block sm:text-xs">
                 {t('Government of Andhra Pradesh')}
               </p>
             </div>
@@ -257,7 +270,7 @@ export function PanchayatHeader({
                       className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white/95 px-2.5 py-1.5 shadow-2xs"
                     >
                       <img
-                        src={person.photoUrl || userPlaceholder}
+                        src={resolvePublicMediaUrl(person.photoUrl) || userPlaceholder}
                         alt={person.fullName || person.roleText}
                         onError={(e) => {
                           e.currentTarget.src = userPlaceholder;

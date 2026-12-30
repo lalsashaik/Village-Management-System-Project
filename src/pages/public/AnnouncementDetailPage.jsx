@@ -14,6 +14,7 @@ import { Loading } from '../../components/common/Loading';
 import { Button } from '../../components/common/Button';
 import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
 import { fetchPublicAnnouncements } from '../../services/editorialService';
+import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 function formatDateLabel(iso) {
   if (!iso) return '—';
@@ -167,9 +168,16 @@ export function AnnouncementDetailPage() {
                   className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC]"
                 >
                   <img
-                    src={img.publicUrl || `/api/drive/public/media/${encodeURIComponent(img.fileId)}`}
+                    src={resolvePublicMediaUrl(img.publicUrl, img.fileId)}
                     alt={img.fileName}
                     loading="lazy"
+                    onError={(e) => {
+                      const thumb = getDriveFallbackThumbnailUrl(img.publicUrl, img.fileId);
+                      if (thumb && !e.currentTarget.dataset.thumbTried) {
+                        e.currentTarget.dataset.thumbTried = '1';
+                        e.currentTarget.src = thumb;
+                      }
+                    }}
                     className="max-h-80 w-full object-cover"
                   />
                   <p className="px-3 py-2 text-xs font-medium text-[#475569]">{img.fileName}</p>
@@ -205,7 +213,7 @@ export function AnnouncementDetailPage() {
               {documents.map((doc) => (
                 <a
                   key={doc.fileId}
-                  href={doc.publicUrl || `/api/drive/public/media/${encodeURIComponent(doc.fileId)}`}
+                  href={resolvePublicMediaUrl(doc.publicUrl, doc.fileId)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 text-sm font-semibold text-[#166534] transition-colors hover:border-[#166534]/40 hover:bg-emerald-50/60"

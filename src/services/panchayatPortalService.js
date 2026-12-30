@@ -8,6 +8,7 @@ import {
 import { database } from '../config/firebase';
 import { getLocationLandingDetails } from './locationService';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
+import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 
 const PUBLISHED_STATUSES = new Set(['published', 'approved', 'active']);
 
@@ -505,12 +506,22 @@ async function fetchWebManagementCascade({ districtId, mandalId, panchayatId }) 
 
     const slidesOf = (n, lvl) =>
       Object.values(n?.homepage?.carousel || {})
-        .filter((s) => s && s.imageUrl && s.status !== 'archived')
-        .map((s) => ({ ...s, imageId: s.slideId || s.imageId, scopeLevel: s.scopeLevel || lvl }));
+        .filter((s) => s && (s.imageUrl || s.driveFileId) && s.status !== 'archived')
+        .map((s) => ({
+          ...s,
+          imageId: s.slideId || s.imageId,
+          imageUrl: resolvePublicMediaUrl(s.imageUrl, s.driveFileId),
+          scopeLevel: s.scopeLevel || lvl,
+        }));
 
     const villageGallery = Object.values(vNode?.gallery || {})
-      .filter((g) => g && g.imageUrl && g.status !== 'archived' && g.sourceKind !== 'carousel')
-      .map((g) => ({ ...g, imageId: g.imageId || g.slideId, scopeLevel: 'village' }));
+      .filter((g) => g && (g.imageUrl || g.driveFileId) && g.status !== 'archived' && g.sourceKind !== 'carousel')
+      .map((g) => ({
+        ...g,
+        imageId: g.imageId || g.slideId,
+        imageUrl: resolvePublicMediaUrl(g.imageUrl, g.driveFileId),
+        scopeLevel: 'village',
+      }));
 
     const tickersOf = (n, lvl) =>
       Object.values(n?.homepage?.scrollingMessages || {})
@@ -662,6 +673,7 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
     mergedCarousel.push({
       ...s,
       imageId: s.imageId || s.slideId || key,
+      imageUrl: resolvePublicMediaUrl(s.imageUrl, s.driveFileId),
     });
   });
 
@@ -680,10 +692,14 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
   );
   const villageGallery = (Array.isArray(webCascade?.villageGallery) ? webCascade.villageGallery : [])
     .filter((img) => {
-      if (!img?.imageUrl) return false;
+      if (!img?.imageUrl && !img?.driveFileId) return false;
       const k = img.driveFileId || img.imageId;
       return !carouselOnlyKeys.has(k);
-    });
+    })
+    .map((img) => ({
+      ...img,
+      imageUrl: resolvePublicMediaUrl(img.imageUrl, img.driveFileId),
+    }));
 
   return {
     isValid: true,
@@ -727,7 +743,7 @@ export async function getHeaderOfficials() {
         fullName: d.fullName || '',
         designationTitle: d.designationTitle || fallbackRole,
         roleLabel: fallbackRole,
-        photoUrl: d.photoUrl || null,
+        photoUrl: resolvePublicMediaUrl(d.photoUrl || null, d.driveFileId),
       };
     };
 

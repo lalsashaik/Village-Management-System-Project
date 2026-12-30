@@ -1,5 +1,6 @@
 import { Mail, MapPin, Phone } from 'lucide-react';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
+import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 /**
  * Reusable portrait profile card for current public administration officials
@@ -16,9 +17,15 @@ export function OfficialPortraitCard({ item, t }) {
       <div className="flex items-start gap-4">
         <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border-2 border-emerald-100 bg-slate-50 shadow-xs">
           <img
-            src={item.photoUrl || userPlaceholder}
+            src={resolvePublicMediaUrl(item.photoUrl, item.driveFileId) || userPlaceholder}
             alt={name}
             onError={(e) => {
+              const thumb = getDriveFallbackThumbnailUrl(item.photoUrl, item.driveFileId);
+              if (thumb && !e.currentTarget.dataset.thumbTried) {
+                e.currentTarget.dataset.thumbTried = '1';
+                e.currentTarget.src = thumb;
+                return;
+              }
               e.currentTarget.onerror = null;
               e.currentTarget.src = userPlaceholder;
             }}

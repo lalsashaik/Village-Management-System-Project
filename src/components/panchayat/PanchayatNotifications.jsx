@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import newBadgeGif from '../../assets/images/new-badge.gif';
 import { Button } from '../common/Button';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
+import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 function formatDateLabel(dateValue) {
   if (!dateValue) return 'Published';
@@ -53,14 +54,14 @@ export function PanchayatNotifications({
 
   const resolvePdfUrl = (item) => {
     const firstDoc = item?.attachments?.documents?.[0];
-    if (firstDoc?.publicUrl) return firstDoc.publicUrl;
-    if (firstDoc?.fileId) return `/api/drive/public/media/${encodeURIComponent(firstDoc.fileId)}`;
+    if (firstDoc?.publicUrl) return resolvePublicMediaUrl(firstDoc.publicUrl, firstDoc.fileId);
+    if (firstDoc?.fileId) return resolvePublicMediaUrl('', firstDoc.fileId);
     if (Array.isArray(item?.attachments)) {
       const legacyDoc = item.attachments.find((a) => a?.publicUrl || a?.fileId);
-      if (legacyDoc?.publicUrl) return legacyDoc.publicUrl;
-      if (legacyDoc?.fileId) return `/api/drive/public/media/${encodeURIComponent(legacyDoc.fileId)}`;
+      if (legacyDoc?.publicUrl) return resolvePublicMediaUrl(legacyDoc.publicUrl, legacyDoc.fileId);
+      if (legacyDoc?.fileId) return resolvePublicMediaUrl('', legacyDoc.fileId);
     }
-    return item?.attachmentUrl || null;
+    return item?.attachmentUrl ? resolvePublicMediaUrl(item.attachmentUrl) : null;
   };
 
   const handleHomepageAnnouncementClick = (item) => {

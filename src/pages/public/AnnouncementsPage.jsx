@@ -22,6 +22,7 @@ import {
   ANNOUNCEMENT_CATEGORIES,
   fetchPublicAnnouncements,
 } from '../../services/editorialService';
+import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 function formatShortDate(iso) {
   if (!iso) return 'Published';
@@ -325,12 +326,10 @@ export function AnnouncementsPage() {
                         </a>
                       ) : attachmentCount > 0 ? (
                         <a
-                          href={
-                            item.attachments?.documents?.[0]?.publicUrl ||
-                            `/api/drive/public/media/${encodeURIComponent(
-                              item.attachments?.documents?.[0]?.fileId || ''
-                            )}`
-                          }
+                          href={resolvePublicMediaUrl(
+                            item.attachments?.documents?.[0]?.publicUrl,
+                            item.attachments?.documents?.[0]?.fileId
+                          )}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[#166534] hover:underline"

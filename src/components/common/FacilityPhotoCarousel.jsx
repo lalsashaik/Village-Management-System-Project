@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Images } from 'lucide-react';
+import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 /**
  * Adaptive Photo Viewer for Schools, Libraries & Education Facilities:
@@ -41,8 +42,15 @@ export function FacilityPhotoCarousel({
       onClick={() => onOpenModal?.(safeIndex)}
     >
       <img
-        src={active.imageUrl}
+        src={resolvePublicMediaUrl(active.imageUrl, active.driveFileId)}
         alt={active.caption || `${title} photo ${safeIndex + 1}`}
+        onError={(e) => {
+          const thumb = getDriveFallbackThumbnailUrl(active.imageUrl, active.driveFileId);
+          if (thumb && !e.currentTarget.dataset.thumbTried) {
+            e.currentTarget.dataset.thumbTried = '1';
+            e.currentTarget.src = thumb;
+          }
+        }}
         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
       />
 

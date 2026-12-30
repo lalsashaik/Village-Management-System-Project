@@ -14,6 +14,7 @@ import { Button } from '../../components/common/Button';
 import { Loading } from '../../components/common/Loading';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getPanchayatHomepagePackage } from '../../services/panchayatPortalService';
+import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 export function GalleryPage() {
   const outlet = useOutletContext() || {};
@@ -194,9 +195,16 @@ export function GalleryPage() {
               className="group relative aspect-[16/10] w-full cursor-pointer overflow-hidden rounded-2xl border border-[#E2E8F0] bg-emerald-50 shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#166534]/40 hover:shadow-lg"
             >
               <img
-                src={img.imageUrl}
+                src={resolvePublicMediaUrl(img.imageUrl, img.driveFileId)}
                 alt={t(img.title, img.titleTe)}
                 loading="lazy"
+                onError={(e) => {
+                  const thumb = getDriveFallbackThumbnailUrl(img.imageUrl, img.driveFileId);
+                  if (thumb && !e.currentTarget.dataset.thumbTried) {
+                    e.currentTarget.dataset.thumbTried = '1';
+                    e.currentTarget.src = thumb;
+                  }
+                }}
                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
               <span className="absolute right-2.5 top-2.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-[#14532D] opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
@@ -264,8 +272,15 @@ export function GalleryPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <img
-              src={activePhoto.imageUrl}
+              src={resolvePublicMediaUrl(activePhoto.imageUrl, activePhoto.driveFileId)}
               alt={t(activePhoto.title, activePhoto.titleTe)}
+              onError={(e) => {
+                const thumb = getDriveFallbackThumbnailUrl(activePhoto.imageUrl, activePhoto.driveFileId);
+                if (thumb && !e.currentTarget.dataset.thumbTried) {
+                  e.currentTarget.dataset.thumbTried = '1';
+                  e.currentTarget.src = thumb;
+                }
+              }}
               className="max-h-[75vh] w-auto max-w-full object-contain bg-slate-900"
             />
             <div className="px-4 py-3 text-center">

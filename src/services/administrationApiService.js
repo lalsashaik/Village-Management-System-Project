@@ -1,6 +1,7 @@
 import { get, ref } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
+import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -39,7 +40,7 @@ function sanitizeCard(raw, defaults = {}) {
     educationQualification: raw.educationQualification || raw.qualification || '',
     mobileNumber: /^update/i.test(cleanPhone) ? '' : cleanPhone,
     emailId: /example\.com|email@gmail/i.test(cleanEmail) ? '' : cleanEmail,
-    photoUrl: raw.photoUrl || raw.photoUrlCustom || null,
+    photoUrl: resolvePublicMediaUrl(raw.photoUrl || raw.photoUrlCustom || null, raw.driveFileId),
     orderRank:
       raw.orderNumber !== undefined
         ? Number(raw.orderNumber)
@@ -335,7 +336,32 @@ export async function fetchPublicAdministrationDirectory({
   if (panchayatId) qs.set('panchayatId', panchayatId);
 
   const apiData = await fetchApiJsonOrNull(`${API_BASE}/api/public/administration?${qs.toString()}`);
-  if (apiData) return apiData;
+  if (apiData) {
+    const fixCardList = (arr) =>
+      Array.isArray(arr)
+        ? arr.map((c) => (c ? { ...c, photoUrl: resolvePublicMediaUrl(c.photoUrl, c.driveFileId) } : c))
+        : [];
+    return {
+      ...apiData,
+      higherAdministration: apiData.higherAdministration
+        ? {
+            ...apiData.higherAdministration,
+            officials: fixCardList(apiData.higherAdministration.officials),
+          }
+        : undefined,
+      districtAdministration: fixCardList(apiData.districtAdministration),
+      mandalAdministration: fixCardList(apiData.mandalAdministration),
+      panchayatAdministration: apiData.panchayatAdministration
+        ? {
+            ...apiData.panchayatAdministration,
+            governingBody: fixCardList(apiData.panchayatAdministration.governingBody),
+            wardMembers: fixCardList(apiData.panchayatAdministration.wardMembers),
+            panchayatStaff: fixCardList(apiData.panchayatAdministration.panchayatStaff),
+            sachivalayamStaff: fixCardList(apiData.panchayatAdministration.sachivalayamStaff),
+          }
+        : undefined,
+    };
+  }
 
   return fetchPublicAdministrationFromRtdb({ districtId, mandalId, panchayatId });
 }

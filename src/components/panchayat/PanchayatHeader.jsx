@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Info, Menu, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronDown, Info, Menu, RefreshCw, ShieldCheck } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { LanguageSelector } from '../navigation/LanguageSelector';
@@ -8,6 +8,8 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
+import { scrollToSection } from '../../utils/scrollUtils';
+import { PANCHAYAT_NAV_ITEMS, resolvePanchayatNavId } from './PanchayatSidebar';
 
 export function PanchayatHeader({
   district,
@@ -15,14 +17,19 @@ export function PanchayatHeader({
   panchayat,
   portalBaseUrl,
   onChangeLocation,
+  onSelectUpcomingSection,
   onOpenSidebar,
 }) {
+  const [openDropdownId, setOpenDropdownId] = useState(null);
   const [officials, setOfficials] = useState({
     chiefMinister: null,
     deputyChiefMinister: null,
   });
+  const dropdownRef = useRef(null);
   const { isPreviewNoticeActive } = useLanguage();
   const { t, isTelugu } = useAutoTranslate();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const resolvedBaseUrl =
     portalBaseUrl ||
@@ -31,6 +38,31 @@ export function PanchayatHeader({
           mandal.mandalId
         )}/${encodeURIComponent(panchayat.panchayatId)}`
       : null);
+
+  const activeNavId = resolvePanchayatNavId(location.pathname);
+
+  useEffect(() => {
+    setOpenDropdownId(null);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const onPointerDown = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setOpenDropdownId(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setOpenDropdownId(null);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -85,6 +117,34 @@ export function PanchayatHeader({
         .filter(Boolean)
         .join(' • ');
 
+  const handleDesktopNavItem = (item) => {
+    setOpenDropdownId(null);
+
+    if (item.routeSuffix !== undefined) {
+      if (resolvedBaseUrl) {
+        navigate(`${resolvedBaseUrl}${item.routeSuffix}`);
+        return;
+      }
+      if (item.routeSuffix) {
+        navigate(`/public${item.routeSuffix}`);
+        return;
+      }
+    }
+
+    if (!item.implemented && onSelectUpcomingSection) {
+      onSelectUpcomingSection(item.label);
+      return;
+    }
+
+    if (resolvedBaseUrl && location.pathname !== resolvedBaseUrl) {
+      navigate(resolvedBaseUrl);
+      setTimeout(() => scrollToSection(item.targetSection), 120);
+      return;
+    }
+
+    scrollToSection(item.targetSection);
+  };
+
   return (
     <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-md">
       {/* Subtle Top Emerald-Gold Accent Ribbon */}
@@ -93,15 +153,16 @@ export function PanchayatHeader({
         className="h-1 w-full bg-gradient-to-r from-[#14532D] via-[#F59E0B] to-[#14532D]"
       />
 
-      {/* Centered Header Banner: Symmetric 3-column layout keeps Title dead-center on both mobile & desktop */}
+      {/* Centered Header Banner */}
       <div className="bg-white/90">
         <div className="mx-auto grid max-w-[1440px] grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-3 py-2 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
           {/* Left: Mobile Sidebar Toggle + Desktop Controls */}
           <div className="flex items-center justify-start">
             <button
               type="button"
-              onClick={onOpenSidebar}
+              onClick={() => onOpenSidebar?.()}
               aria-label="Open navigation sidebar"
+              aria-controls="panchayat-mobile-sidebar"
               className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#14532D] shadow-2xs transition-colors hover:bg-emerald-50 lg:hidden"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
@@ -205,6 +266,100 @@ export function PanchayatHeader({
           </div>
         </div>
       </div>
+
+      {/* Centered Desktop Horizontal Menu Bar (Desktop lg+ only; Mobile uses Left Sidebar Drawer) */}
+      <nav
+        aria-label="Village portal navigation"
+        className="hidden bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white lg:block"
+      >
+        <div
+          ref={dropdownRef}
+          className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-center gap-1 px-4 py-1.5 sm:px-6 lg:px-6"
+        >
+          {PANCHAYAT_NAV_ITEMS.map((item) => {
+            const isActive = activeNavId === item.id;
+            const hasChildren = Array.isArray(item.children) && item.children.length > 0;
+            const isDropdownOpen = openDropdownId === item.id;
+
+            if (hasChildren) {
+              return (
+                <div
+                  key={item.id}
+                  className="relative"
+                  onMouseEnter={() => setOpenDropdownId(item.id)}
+                  onMouseLeave={() => setOpenDropdownId(null)}
+                >
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={isDropdownOpen}
+                    onClick={() =>
+                      setOpenDropdownId((prev) => (prev === item.id ? null : item.id))
+                    }
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                      isActive || isDropdownOpen
+                        ? 'bg-[#F59E0B] text-[#14532D] font-bold shadow-sm'
+                        : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                    }`}
+                  >
+                    <span>{t(item.label)}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        isDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {isDropdownOpen && (
+                    <div
+                      role="menu"
+                      aria-label={t(item.label)}
+                      className="absolute right-0 top-full z-50 w-56 pt-1.5"
+                    >
+                      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white p-1.5 shadow-xl ring-1 ring-black/5">
+                        {item.children.map((child) => {
+                          const isChildActive = location.pathname.endsWith(child.routeSuffix);
+                          return (
+                            <button
+                              key={child.id}
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleDesktopNavItem(child)}
+                              className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                                isChildActive
+                                  ? 'bg-emerald-50 font-bold text-[#14532D]'
+                                  : 'text-[#1E293B] hover:bg-emerald-50/70 hover:text-[#166534]'
+                              }`}
+                            >
+                              <span>{t(child.label)}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleDesktopNavItem(item)}
+                className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
+                  isActive
+                    ? 'bg-[#F59E0B] text-[#14532D] font-bold shadow-sm'
+                    : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                {t(item.label)}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Telugu language mode banner */}
       {isPreviewNoticeActive && (

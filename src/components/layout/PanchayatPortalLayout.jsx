@@ -25,27 +25,12 @@ export function PanchayatPortalLayout() {
   const location = useLocation();
   const [moduleModal, setModuleModal] = useState(null);
   const [routeTransitioning, setRouteTransitioning] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [headerHeight, setHeaderHeight] = useState(106);
-  const headerRef = useRef(null);
   const prevPathRef = useRef(location.pathname);
   const { t } = useAutoTranslate();
 
   useEffect(() => {
-    const el = headerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const measure = () => {
-      const h = Math.round(el.getBoundingClientRect().height || 106);
-      if (h > 0) setHeaderHeight(h);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
+    setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
     if (prevPathRef.current !== location.pathname) {
       prevPathRef.current = location.pathname;
@@ -84,35 +69,35 @@ export function PanchayatPortalLayout() {
         Skip to Panchayat content
       </a>
 
-      <div ref={headerRef} className="sticky top-0 z-40">
-        <PanchayatHeader
-          district={locationContext.district}
-          mandal={locationContext.mandal}
-          panchayat={locationContext.panchayat}
-          portalBaseUrl={portalBaseUrl}
-          onChangeLocation={handleChangeLocation}
-          onOpenSidebar={() => setMobileSidebarOpen(true)}
-        />
-      </div>
+      <PanchayatHeader
+        district={locationContext.district}
+        mandal={locationContext.mandal}
+        panchayat={locationContext.panchayat}
+        portalBaseUrl={portalBaseUrl}
+        onChangeLocation={handleChangeLocation}
+        onSelectUpcomingSection={(title) =>
+          setModuleModal({
+            title,
+            message: `The dedicated "${title}" module is scheduled for an upcoming milestone and is not yet available.`,
+          })
+        }
+        onOpenSidebar={() => setMobileSidebarOpen(true)}
+      />
 
-      <div className="relative z-10 flex flex-1 items-start">
-        <PanchayatSidebar
-          portalBaseUrl={portalBaseUrl}
-          onChangeLocation={handleChangeLocation}
-          onSelectUpcomingSection={(title) =>
-            setModuleModal({
-              title,
-              message: `The dedicated "${title}" module is scheduled for an upcoming milestone and is not yet available.`,
-            })
-          }
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-          mobileOpen={mobileSidebarOpen}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
-          stickyTopOffset={headerHeight}
-        />
+      <PanchayatSidebar
+        portalBaseUrl={portalBaseUrl}
+        onChangeLocation={handleChangeLocation}
+        onSelectUpcomingSection={(title) =>
+          setModuleModal({
+            title,
+            message: `The dedicated "${title}" module is scheduled for an upcoming milestone and is not yet available.`,
+          })
+        }
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
 
-        <main id="panchayat-main-content" className="min-w-0 flex-1">
+      <main id="panchayat-main-content" className="relative z-10 flex-1">
         {loading ? (
           <Loading fullScreen label={t('Loading Panchayat Portal...')} />
         ) : routeTransitioning ? (
@@ -170,11 +155,10 @@ export function PanchayatPortalLayout() {
             />
           </div>
         )}
-        </main>
-      </div>
+      </main>
 
       <div className="relative z-10">
-        <PublicFooter />
+        <PublicFooter portalBaseUrl={portalBaseUrl} />
       </div>
 
       <ScrollToTopButton />

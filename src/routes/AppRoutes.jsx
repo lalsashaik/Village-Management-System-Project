@@ -18,6 +18,18 @@ import { AboutPage } from '../pages/public/AboutPage';
 import { NotFoundPage } from '../pages/public/NotFoundPage';
 import { EmployeeLoginPage } from '../pages/employee/EmployeeLoginPage';
 import { EmployeeDrivePage } from '../pages/employee/EmployeeDrivePage';
+import { readSavedLocation } from '../hooks/useLocationSelection';
+
+function SavedVillageRedirect({ suffix = '' }) {
+  const saved = readSavedLocation();
+  if (!saved?.districtId || !saved?.mandalId || !saved?.panchayatId) {
+    return <Navigate to="/public" replace />;
+  }
+  const base = `/public/${encodeURIComponent(saved.districtId)}/${encodeURIComponent(
+    saved.mandalId
+  )}/${encodeURIComponent(saved.panchayatId)}`;
+  return <Navigate to={`${base}${suffix}`} replace />;
+}
 
 /**
  * Redirects legacy `/public/portal/:districtId/:mandalId/:panchayatId/*` links cleanly
@@ -104,6 +116,10 @@ export function AppRoutes() {
 
       {/* Standalone Public Routes */}
       <Route element={<MainLayout />}>
+        <Route path="/public/services" element={<SavedVillageRedirect suffix="/services" />} />
+        <Route path="/public/schemes" element={<SavedVillageRedirect suffix="/schemes" />} />
+        <Route path="/public/downloads" element={<SavedVillageRedirect suffix="/downloads" />} />
+        <Route path="/public/departments" element={<SavedVillageRedirect suffix="/services?tab=departments" />} />
         <Route path="/public/announcements" element={<AnnouncementsPage />} />
         <Route path="/public/announcements/:recordId" element={<AnnouncementDetailPage />} />
         <Route path="/public/news-events/*" element={<Navigate to="/public/announcements" replace />} />
@@ -134,6 +150,7 @@ export function AppRoutes() {
         <Route path="about-panchayat" element={<AboutPanchayatPage />} />
         <Route path="about-portal" element={<AboutPage />} />
         <Route path="web-team" element={<WebTeamPage />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
 
       <Route element={<MainLayout />}>

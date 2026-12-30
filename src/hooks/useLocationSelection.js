@@ -8,7 +8,7 @@ import {
 
 const STORAGE_KEY = 'vms_ap_selected_location_v1';
 
-function readSavedLocation() {
+export function readSavedLocation() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;

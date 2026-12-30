@@ -1,12 +1,34 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Mail, Phone, MapPin, Clock, X } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { appConfig } from '../../config/appConfig';
 import { FOOTER_QUICK_LINKS, FOOTER_PUBLIC_INFO_LINKS } from '../../data/navigationData';
+import { readSavedLocation } from '../../hooks/useLocationSelection';
 
-export function PublicFooter() {
+export function PublicFooter({ portalBaseUrl = '' }) {
   const [policyModal, setPolicyModal] = useState(null);
+  const params = useParams();
+  const saved = !portalBaseUrl && !(params.districtId && params.mandalId && params.panchayatId) ? readSavedLocation() : null;
+  const resolvedBase =
+    portalBaseUrl ||
+    (params.districtId && params.mandalId && params.panchayatId
+      ? `/public/${encodeURIComponent(params.districtId)}/${encodeURIComponent(
+          params.mandalId
+        )}/${encodeURIComponent(params.panchayatId)}`
+      : saved
+        ? `/public/${encodeURIComponent(saved.districtId)}/${encodeURIComponent(
+            saved.mandalId
+          )}/${encodeURIComponent(saved.panchayatId)}`
+        : '');
+
+  const resolveFooterHref = (to) => {
+    if (!resolvedBase || !to.startsWith('/public')) return to;
+    if (to === '/public') return resolvedBase;
+    if (to === '/public/about') return `${resolvedBase}/about-portal`;
+    if (to === '/public/departments') return `${resolvedBase}/services?tab=departments`;
+    return `${resolvedBase}${to.slice('/public'.length)}`;
+  };
 
   return (
     <footer className="bg-[#14532D] text-emerald-50">
@@ -31,7 +53,7 @@ export function PublicFooter() {
               {FOOTER_QUICK_LINKS.map((link) => (
                 <li key={link.label}>
                   <Link
-                    to={link.to}
+                    to={resolveFooterHref(link.to)}
                     className="text-sm text-emerald-100/85 transition-colors hover:text-[#FCD34D]"
                   >
                     {link.label}
@@ -50,7 +72,7 @@ export function PublicFooter() {
               {FOOTER_PUBLIC_INFO_LINKS.map((link) => (
                 <li key={link.label}>
                   <Link
-                    to={link.to}
+                    to={resolveFooterHref(link.to)}
                     className="text-sm text-emerald-100/85 transition-colors hover:text-[#FCD34D]"
                   >
                     {link.label}

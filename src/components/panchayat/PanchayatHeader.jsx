@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, RefreshCw, Globe, Info, ChevronDown } from 'lucide-react';
+import { Menu, X, RefreshCw, Globe, Info, ChevronDown, ShieldCheck } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { Button } from '../common/Button';
@@ -184,7 +184,7 @@ export function PanchayatHeader({
       {/* Main Header Banner: Left Small Controls | Center [AP Logo + Title Stack] | Right CM & Deputy CM (Desktop Only) */}
       <div className="bg-white/85">
         <div className="mx-auto grid max-w-[1440px] grid-cols-[1fr_auto] items-center gap-3 px-4 py-2 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:px-6">
-          {/* Left: Compact Small Change Location & Language Switch (Desktop Header) */}
+          {/* Left: Compact Small Change Location, Language Switch & Employee Portal (Desktop Header) */}
           <div className="hidden flex-col items-start justify-center gap-1.5 lg:flex">
             <div className="flex items-center gap-1.5">
               <LanguageSelector compact />
@@ -197,6 +197,13 @@ export function PanchayatHeader({
                 <span>{t('Change Location')}</span>
               </button>
             </div>
+            <Link
+              to="/portal"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#166534]/25 bg-emerald-50/75 px-2.5 py-1 text-[11px] font-semibold text-[#14532D] transition-colors hover:bg-[#166534] hover:text-white whitespace-nowrap"
+            >
+              <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{t('Employee Portal')}</span>
+            </Link>
           </div>
 
           {/* Center: AP Logo sized to match the full header ribbon height */}
@@ -471,17 +478,28 @@ export function PanchayatHeader({
               <LanguageSelector compact />
             </div>
 
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={RefreshCw}
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onChangeLocation?.();
-              }}
-            >
-              {t('Change Location')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={ShieldCheck}
+                to="/portal"
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                {t('Employee Portal')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={RefreshCw}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onChangeLocation?.();
+                }}
+              >
+                {t('Change Location')}
+              </Button>
+            </div>
           </div>
         </div>
       )}

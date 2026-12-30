@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import apLogo from '../../assets/images/aplogo.png';
+import lalsaProfilePhoto from '../../assets/images/Lalsa_Profile.jpeg';
+import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { Button } from '../../components/common/Button';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 
@@ -110,13 +112,20 @@ export function WebTeamPage() {
         <div className="grid grid-cols-1 gap-8 p-6 sm:p-8 lg:grid-cols-12">
           {/* Left Identity Column */}
           <div className="flex flex-col items-center rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 text-center lg:col-span-4">
-            <div className="relative flex h-28 w-28 items-center justify-center rounded-full bg-gradient-to-br from-[#14532D] via-[#166534] to-[#0F766E] text-3xl font-black tracking-wider text-white shadow-lg ring-4 ring-[#F59E0B]/40">
-              <span>SL</span>
+            <div className="relative h-56 w-52 sm:h-64 sm:w-60">
+              <img
+                src={lalsaProfilePhoto}
+                alt="SHAIK LALSA"
+                onError={(e) => {
+                  e.currentTarget.src = userPlaceholder;
+                }}
+                className="h-full w-full rounded-2xl object-cover object-top shadow-lg ring-4 ring-[#F59E0B]/45"
+              />
               <span
                 title="Lead Web Developer"
-                className="absolute -bottom-1 -right-1 flex h-9 w-9 items-center justify-center rounded-full bg-[#F59E0B] text-[#14532D] shadow-md ring-2 ring-white"
+                className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#F59E0B] text-[#14532D] shadow-md ring-2 ring-white"
               >
-                <Code2 className="h-4 w-4" aria-hidden="true" />
+                <Code2 className="h-5 w-5" aria-hidden="true" />
               </span>
             </div>
 
@@ -130,7 +139,7 @@ export function WebTeamPage() {
             </h2>
 
             <p className="mt-1 text-xs font-bold uppercase tracking-wider text-[#166534]">
-              NIT Andhra Pradesh &bull; ECE Undergraduate
+              NIT Andhra Pradesh &bull; B.Tech (ECE) Student
             </p>
 
             {/* Quick Facts Badges */}
@@ -142,7 +151,7 @@ export function WebTeamPage() {
                     {t('Institution & Degree')}
                   </p>
                   <p className="text-xs font-bold text-[#1E293B]">
-                    Undergraduate, NIT Andhra Pradesh
+                    B.Tech Student, NIT Andhra Pradesh
                   </p>
                 </div>
               </div>
@@ -187,9 +196,9 @@ export function WebTeamPage() {
 
               <div className="space-y-3 text-sm leading-relaxed text-[#475569] sm:text-[15px]">
                 <p>
-                  <strong className="text-[#1E293B]">SHAIK LALSA</strong> is an Undergraduate
-                  student at the <strong className="text-[#1E293B]">National Institute of Technology (NIT) Andhra Pradesh</strong> from the{' '}
-                  <strong className="text-[#1E293B]">Electronics and Communication Engineering (ECE)</strong> background, hailing from{' '}
+                  <strong className="text-[#1E293B]">SHAIK LALSA</strong> is a B.Tech student
+                  at the <strong className="text-[#1E293B]">National Institute of Technology (NIT) Andhra Pradesh</strong> in the{' '}
+                  <strong className="text-[#1E293B]">Electronics and Communication Engineering (ECE)</strong> department, hailing from{' '}
                   <strong className="text-[#1E293B]">
                     Vadalakunta Village, Gopalapuram Mandal, East Godavari District, Andhra Pradesh
                   </strong>.

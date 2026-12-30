@@ -70,6 +70,7 @@ export function AppRoutes() {
       <Route path="/portal/dashboard" element={<EmployeeDrivePage initialTab="dashboard" />} />
       <Route path="/portal/homepage-management" element={<EmployeeDrivePage initialTab="web_management" />} />
       <Route path="/portal/web-management" element={<Navigate to="/portal/homepage-management" replace />} />
+      <Route path="/portal/services" element={<EmployeeDrivePage initialTab="certificates" />} />
       <Route path="/portal/certificates" element={<EmployeeDrivePage initialTab="certificates" />} />
       <Route path="/portal/verifications" element={<EmployeeDrivePage initialTab="verification" />} />
       <Route path="/portal/location-mapping" element={<EmployeeDrivePage initialTab="mapping" />} />

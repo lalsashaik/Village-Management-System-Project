@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Compass, Globe, MapPin } from 'lucide-react';
+import { Compass, Globe, MapPin, ShieldCheck } from 'lucide-react';
 import { MainNavigation } from '../navigation/MainNavigation';
 import { LanguageSelector } from '../navigation/LanguageSelector';
 import { Button } from '../common/Button';
@@ -58,6 +58,17 @@ export function MobileNavigation({ isOpen, onClose }) {
           className="w-full"
         >
           Explore Your Village
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="md"
+          to="/portal"
+          onClick={onClose}
+          leftIcon={ShieldCheck}
+          className="w-full"
+        >
+          Employee Portal
         </Button>
       </div>
     </div>

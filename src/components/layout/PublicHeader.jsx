@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X, Compass, Info } from 'lucide-react';
+import { Menu, X, Compass, Info, ShieldCheck } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { Button } from '../common/Button';
 import { MainNavigation } from '../navigation/MainNavigation';
@@ -29,9 +29,17 @@ export function PublicHeader() {
           <MainNavigation orientation="horizontal" />
         </div>
 
-        {/* Right Controls: Language Selector & Explore Your Village CTA */}
+        {/* Right Controls: Language Selector, Employee Portal & Explore Your Village CTA */}
         <div className="hidden items-center gap-2.5 lg:flex">
           <LanguageSelector />
+          <Button
+            variant="secondary"
+            size="sm"
+            to="/portal"
+            leftIcon={ShieldCheck}
+          >
+            Employee Portal
+          </Button>
           <Button
             variant="primary"
             size="sm"

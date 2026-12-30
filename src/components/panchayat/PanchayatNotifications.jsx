@@ -323,9 +323,9 @@ export function PanchayatNotifications({
                         </div>
                       </div>
 
-                      {/* Right Side Notification Title + Starburst "NEW" GIF + Optional Link Label / PDF Cue */}
+                      {/* Right Side Notification Title + Inline "NEW" GIF immediately after text + Optional Link Label / PDF Cue */}
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div>
                           {linkUrl && !linkLabel ? (
                             <a
                               href={linkUrl}
@@ -335,6 +335,13 @@ export function PanchayatNotifications({
                               className="text-[14px] font-semibold leading-snug text-red-600 transition-colors hover:text-red-700 hover:underline"
                             >
                               {t(item.title, item.titleTe)}
+                              {isNewNotification && (
+                                <img
+                                  src={newBadgeGif}
+                                  alt="NEW"
+                                  className="ml-1.5 inline-block h-4.5 w-auto align-middle select-none"
+                                />
+                              )}
                             </a>
                           ) : (
                             <h3
@@ -343,15 +350,14 @@ export function PanchayatNotifications({
                               }`}
                             >
                               {t(item.title, item.titleTe)}
+                              {isNewNotification && (
+                                <img
+                                  src={newBadgeGif}
+                                  alt="NEW"
+                                  className="ml-1.5 inline-block h-4.5 w-auto align-middle select-none"
+                                />
+                              )}
                             </h3>
-                          )}
-
-                          {isNewNotification && (
-                            <img
-                              src={newBadgeGif}
-                              alt="NEW"
-                              className="inline-block h-4.5 w-auto shrink-0 select-none"
-                            />
                           )}
                         </div>
 

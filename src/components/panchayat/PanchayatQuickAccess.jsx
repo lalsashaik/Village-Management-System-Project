@@ -10,7 +10,6 @@ import {
   Sprout,
   Trees,
   HeartHandshake,
-  Network,
   ArrowRight,
   Clock,
 } from 'lucide-react';
@@ -19,6 +18,30 @@ import { SectionTitle } from '../common/SectionTitle';
 import { Reveal } from '../common/Reveal';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { scrollToSection } from '../../utils/scrollUtils';
+
+function BannerDisplayIllustration({ className = 'h-5 w-5' }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="11" rx="2" />
+      <path d="M7 8h6" />
+      <path d="M7 11.5h4" />
+      <circle cx="16.5" cy="9.5" r="1.5" />
+      <path d="M7 15v5" />
+      <path d="M17 15v5" />
+      <path d="M5 20h4" />
+      <path d="M15 20h4" />
+    </svg>
+  );
+}
 
 const QUICK_ACCESS_CARDS = [
   {
@@ -124,12 +147,13 @@ const QUICK_ACCESS_CARDS = [
     available: true,
   },
   {
-    id: 'government-departments',
-    title: 'Government Departments',
-    description: 'Directory of Andhra Pradesh public service departments.',
-    icon: Network,
-    actionType: 'route',
-    target: '/public/departments',
+    id: 'banner-display-request',
+    title: 'Banner Display Request',
+    description:
+      'Apply for cloth or bio-degradable banner & advertisement display permission in village main centers.',
+    icon: BannerDisplayIllustration,
+    actionType: 'portal-subroute',
+    subRoute: '/services?tab=advertisement_permission',
     available: true,
   },
 ];

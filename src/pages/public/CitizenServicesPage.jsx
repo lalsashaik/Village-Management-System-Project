@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
-  Bell,
   Building2,
   CalendarCheck2,
   CheckCircle2,
@@ -15,7 +14,7 @@ import {
   FileCheck2,
   FilePlus2,
   FileText,
-  History,
+  Flag,
   Info,
   Lock,
   MessageSquareHeart,
@@ -51,6 +50,17 @@ import {
   trackCitizenApplication,
   verifyPublicCertificateNumber,
 } from '../../services/certificateApiService';
+import {
+  buildPublicAdAckPdfUrl,
+  submitPublicAdvertisementApplication,
+} from '../../services/advertisementApiService';
+import {
+  AdvertisementFormFields,
+  INITIAL_AD_DIRTY_TE,
+  INITIAL_AD_FORM,
+  useAdBilingualTranslation,
+} from '../../components/services/AdvertisementFormFields';
+import { TrackApplicationView } from '../../components/services/TrackApplicationView';
 
 const SERVICE_TABS = [
   {
@@ -58,6 +68,12 @@ const SERVICE_TABS = [
     label: 'Service Request',
     description: 'Browse certificates & citizen services, apply online, and download acknowledgement receipts.',
     icon: FilePlus2,
+  },
+  {
+    id: 'advertisement_permission',
+    label: 'Advertisement Display Permission',
+    description: 'Apply for cloth, bio-degradable, or other banner display permission in Panchayat main centers.',
+    icon: Flag,
   },
   {
     id: 'track',
@@ -494,6 +510,15 @@ export function CitizenServicesPage() {
   const [fbError, setFbError] = useState(null);
   const [fbReceipt, setFbReceipt] = useState(null);
 
+  // 7. Advertisement Display Permission State (Cloth / Bio-degradable / Other banners in main centers)
+  const [adForm, setAdForm] = useState(INITIAL_AD_FORM);
+  const [adDirtyTe, setAdDirtyTe] = useState(INITIAL_AD_DIRTY_TE);
+  const [adBusy, setAdBusy] = useState(false);
+  const [adError, setAdError] = useState(null);
+  const [adReceipt, setAdReceipt] = useState(null);
+
+  useAdBilingualTranslation(adForm, setAdForm, adDirtyTe);
+
   const loadAllCatalogs = useCallback(async () => {
     setCatalogLoading(true);
     try {
@@ -649,7 +674,8 @@ export function CitizenServicesPage() {
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#166534]">
-              <Lock className="h-3.5 w-3.5" /> Selected Village Jurisdiction (Fixed)
+              <Lock className="h-3.5 w-3.5" /> Selected Village Jurisdiction (Fixed){' '}
+              <span className="font-telugu">/ ఎంచుకున్న గ్రామ పంచాయతీ</span>
             </span>
             <span className="rounded-full border border-emerald-300 bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#14532D]">
               Read-Only
@@ -657,16 +683,37 @@ export function CitizenServicesPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
             <div className="rounded-xl border border-emerald-200 bg-white px-3 py-2">
-              <span className="block text-[10px] font-bold uppercase text-[#64748B]">District</span>
+              <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                District <span className="font-telugu">/ జిల్లా</span>
+              </span>
               <span className="font-bold text-[#1E293B]">{ctx.district?.districtName || 'Selected District'}</span>
+              {ctx.district?.districtNameTe ? (
+                <span className="font-telugu mt-0.5 block text-[11px] font-bold text-[#166534]">
+                  {ctx.district.districtNameTe} జిల్లా
+                </span>
+              ) : null}
             </div>
             <div className="rounded-xl border border-emerald-200 bg-white px-3 py-2">
-              <span className="block text-[10px] font-bold uppercase text-[#64748B]">Mandal</span>
+              <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                Mandal <span className="font-telugu">/ మండలం</span>
+              </span>
               <span className="font-bold text-[#1E293B]">{ctx.mandal?.mandalName || 'Selected Mandal'}</span>
+              {ctx.mandal?.mandalNameTe ? (
+                <span className="font-telugu mt-0.5 block text-[11px] font-bold text-[#166534]">
+                  {ctx.mandal.mandalNameTe} మండలం
+                </span>
+              ) : null}
             </div>
             <div className="rounded-xl border border-emerald-200 bg-white px-3 py-2">
-              <span className="block text-[10px] font-bold uppercase text-[#64748B]">Gram Panchayat / Village</span>
+              <span className="block text-[10px] font-bold uppercase text-[#64748B]">
+                Gram Panchayat <span className="font-telugu">/ గ్రామ పంచాయతీ</span>
+              </span>
               <span className="font-bold text-[#1E293B]">{ctx.panchayat?.panchayatName || 'Selected Village'}</span>
+              {(ctx.profile?.nameTe || ctx.panchayat?.panchayatNameTe) ? (
+                <span className="font-telugu mt-0.5 block text-[11px] font-bold text-[#166534]">
+                  {ctx.profile?.nameTe || ctx.panchayat?.panchayatNameTe} గ్రామం
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
@@ -676,7 +723,9 @@ export function CitizenServicesPage() {
     return (
       <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 sm:grid-cols-3">
         <div>
-          <label className="block text-xs font-bold text-[#334155]">District *</label>
+          <label className="block text-xs font-bold text-[#334155]">
+            District <span className="font-telugu text-[#166534]">/ జిల్లా</span> *
+          </label>
           <select
             required
             value={locSelection.districtId}
@@ -685,16 +734,18 @@ export function CitizenServicesPage() {
             }
             className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
           >
-            <option value="">-- Select --</option>
+            <option value="">-- Select / ఎంచుకోండి --</option>
             {districts.map((d) => (
               <option key={d.districtId} value={d.districtId}>
-                {d.districtName}
+                {d.districtName}{d.districtNameTe ? ` (${d.districtNameTe})` : ''}
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-bold text-[#334155]">Mandal *</label>
+          <label className="block text-xs font-bold text-[#334155]">
+            Mandal <span className="font-telugu text-[#166534]">/ మండలం</span> *
+          </label>
           <select
             required
             disabled={!locSelection.districtId}
@@ -704,16 +755,18 @@ export function CitizenServicesPage() {
             }
             className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-100"
           >
-            <option value="">-- Select --</option>
+            <option value="">-- Select / ఎంచుకోండి --</option>
             {mandals.map((m) => (
               <option key={m.mandalId} value={m.mandalId}>
-                {m.mandalName}
+                {m.mandalName}{m.mandalNameTe ? ` (${m.mandalNameTe})` : ''}
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-xs font-bold text-[#334155]">Gram Panchayat *</label>
+          <label className="block text-xs font-bold text-[#334155]">
+            Gram Panchayat <span className="font-telugu text-[#166534]">/ గ్రామ పంచాయతీ</span> *
+          </label>
           <select
             required
             disabled={!locSelection.mandalId}
@@ -721,10 +774,10 @@ export function CitizenServicesPage() {
             onChange={(e) => setLocSelection((s) => ({ ...s, panchayatId: e.target.value }))}
             className="mt-1 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium disabled:bg-slate-100"
           >
-            <option value="">-- Select --</option>
+            <option value="">-- Select / ఎంచుకోండి --</option>
             {panchayats.map((p) => (
               <option key={p.panchayatId} value={p.panchayatId}>
-                {p.panchayatName}
+                {p.panchayatName}{p.panchayatNameTe ? ` (${p.panchayatNameTe})` : ''}
               </option>
             ))}
           </select>
@@ -844,6 +897,30 @@ export function CitizenServicesPage() {
       setFbError(err.message || 'Unable to submit feedback.');
     } finally {
       setFbBusy(false);
+    }
+  };
+
+  const handleSubmitAdvertisement = async (e) => {
+    e.preventDefault();
+    setAdError(null);
+    setAdBusy(true);
+    try {
+      const receipt = await submitPublicAdvertisementApplication({
+        ...adForm,
+        ...locSelection,
+      });
+      setAdReceipt(receipt);
+      const updated = saveRecentTrackRef({
+        referenceNumber: receipt.referenceNumber,
+        label: `Banner Permission: ${receipt.bannerDetails?.proposedLocation || ''}`,
+      });
+      setRecentRefs(updated);
+      setTrackRef(receipt.referenceNumber);
+      setTrackMobile(adForm.mobileNumber);
+    } catch (err) {
+      setAdError(err.message || 'Unable to submit Advertisement Display Permission application.');
+    } finally {
+      setAdBusy(false);
     }
   };
 
@@ -1302,34 +1379,168 @@ export function CitizenServicesPage() {
             </div>
           )}
 
+          {/* ================= ADVERTISEMENT DISPLAY PERMISSION ================= */}
+          {activeTab === 'advertisement_permission' && (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs sm:p-8">
+              {adReceipt ? (
+                <div className="mx-auto max-w-2xl space-y-5 py-4 text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-[#166534]">
+                    <CheckCircle2 className="h-7 w-7" />
+                  </div>
+                  <h2 className="text-xl font-extrabold text-[#1E293B]">
+                    Advertisement Display Permission Application Submitted
+                  </h2>
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/90 p-5 text-left text-xs space-y-1.5">
+                    <p>
+                      <strong>Application Reference Number:</strong>{' '}
+                      <span className="font-mono text-base font-extrabold text-[#166534]">
+                        {adReceipt.referenceNumber}
+                      </span>
+                    </p>
+                    <p>
+                      <strong>Applicant Category / <span className="font-telugu">దరఖాస్తు విభాగం</span>:</strong>{' '}
+                      {adReceipt.applicantDetails?.applicantCategory === 'organization'
+                        ? `Organization (${adReceipt.applicantDetails?.organizationName}) — Rep: ${adReceipt.applicantDetails?.applicantName}`
+                        : `Individual — ${adReceipt.applicantDetails?.applicantName} (${adReceipt.applicantDetails?.guardianRelation || ''} ${adReceipt.applicantDetails?.guardianName || ''})`}{' '}
+                      ({adReceipt.applicantDetails?.mobileNumber})
+                    </p>
+                    <p>
+                      <strong>Banner Size &amp; Center:</strong> {adReceipt.bannerDetails?.widthFt}&times;
+                      {adReceipt.bannerDetails?.heightFt} ft &times; {adReceipt.bannerDetails?.bannerCount}{' '}
+                      ({adReceipt.bannerDetails?.totalAreaSqFt} Sq.Ft) at {adReceipt.bannerDetails?.proposedLocation}
+                    </p>
+                    <p>
+                      <strong>Display Period:</strong> {adReceipt.bannerDetails?.fromDate} to{' '}
+                      {adReceipt.bannerDetails?.toDate} ({adReceipt.bannerDetails?.totalDays} day(s))
+                    </p>
+                    <p>
+                      <strong>Next Step / <span className="font-telugu">తదుపరి దశ</span>:</strong> Sent to <strong>Level-1 Verifier</strong> for banner tax fee collection &amp; site check, then routed to <strong>Panchayat Secretary</strong> to issue your GP Permission Slip.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <a
+                      href={buildPublicAdAckPdfUrl(
+                        adReceipt.referenceNumber,
+                        adReceipt.applicantDetails?.mobileNumber || adForm.mobileNumber || trackMobile
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                    >
+                      <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                    </a>
+                    <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
+                      Print
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      leftIcon={Search}
+                      onClick={() => {
+                        setActiveTab('track');
+                        setAdReceipt(null);
+                        setTimeout(() => handleTrackSubmit(), 50);
+                      }}
+                    >
+                      Track Permission Status
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setAdReceipt(null);
+                        setAdForm(INITIAL_AD_FORM);
+                        setAdDirtyTe(INITIAL_AD_DIRTY_TE);
+                      }}
+                    >
+                      Submit Another Application
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitAdvertisement} className="space-y-5 text-xs">
+                  <div className="border-b border-[#E2E8F0] pb-3.5">
+                    <h2 className="text-lg font-extrabold text-[#1E293B]">
+                      Advertisement / Banner Display Permission Application
+                    </h2>
+                    <p className="font-telugu text-sm font-bold text-[#166534] mt-0.5">
+                      బ్యానర్ / ప్రకటన ప్రదర్శన అనుమతి కొరకు దరఖాస్తు ఫారం (ఇంగ్లీష్ &amp; తెలుగు)
+                    </p>
+                    <p className="mt-1 text-[#64748B]">
+                      Fill clearly below (English + Telugu) to apply for cloth, bio-degradable, or eco-material banners in village main centers. Sent to Gram Panchayat Verifier for cash tax fee receipt &rarr; Panchayat Secretary for Permission Slip.
+                    </p>
+                  </div>
+
+                  {adError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{adError}</span>
+                    </div>
+                  )}
+
+                  <AdvertisementFormFields
+                    form={adForm}
+                    setForm={setAdForm}
+                    dirtyTe={adDirtyTe}
+                    setDirtyTe={setAdDirtyTe}
+                  >
+                    {renderLocationSelectors()}
+                  </AdvertisementFormFields>
+
+                  <div className="flex flex-wrap justify-end gap-3 pt-1">
+                    <Button type="button" variant="secondary" onClick={() => selectServiceTab(null)}>
+                      Cancel / <span className="font-telugu">రద్దు</span>
+                    </Button>
+                    <Button type="submit" variant="primary" size="lg" leftIcon={Send} disabled={adBusy}>
+                      {adBusy
+                        ? 'Submitting... / సమర్పిస్తోంది...'
+                        : 'Submit Application / దరఖాస్తు సమర్పించండి'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+
           {/* ================= 2. TRACK APPLICATION ================= */}
           {activeTab === 'track' && (
             <div className="space-y-6">
               <form
                 onSubmit={handleTrackSubmit}
-                className="space-y-4 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs"
+                className="space-y-4 rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-2xs"
               >
-                <h2 className="text-lg font-extrabold text-[#1E293B]">
-                  Track Service Request, Certificate, Complaint, or Appointment
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-[#1E293B]">
+                      Track Service Request, Banner Permission, Complaint, or Appointment
+                    </h2>
+                    <p className="font-telugu text-sm font-bold text-[#166534]">
+                      మీ దరఖాస్తు లేదా అనుమతి స్థితిని ఇక్కడ తనిఖీ చేయండి
+                    </p>
+                  </div>
+                </div>
                 <p className="text-xs text-[#64748B]">
-                  Enter your Reference Number (e.g. <code>SREGGOVA26121601</code>, <code>CMEGGOVA...</code>, <code>CAEGGOVA...</code>, <code>APEGGOVA...</code>) and Registered Mobile Number.
+                  Enter your Reference Number (e.g. <code>ADEGGOVA26123001</code>, <code>SREGGOVA...</code>, <code>CMEGGOVA...</code>, <code>APEGGOVA...</code>) and Registered 10-Digit Mobile Number.
                 </p>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
-                    <label className="block text-xs font-bold text-[#334155]">Reference Number *</label>
+                    <label className="block text-xs font-bold text-[#334155]">
+                      Reference Number <span className="font-telugu text-[#166534]">/ దరఖాస్తు సంఖ్య</span> *
+                    </label>
                     <input
                       type="text"
                       required
                       value={trackRef}
                       onChange={(e) => setTrackRef(e.target.value)}
-                      placeholder="SREGGOVA... / CMEGGOVA..."
+                      placeholder="ADEGGOVA... / SREGGOVA..."
                       className="mt-1 w-full rounded-xl border border-[#CBD5E1] px-3.5 py-2.5 font-mono text-sm uppercase"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#334155]">Registered Mobile Number *</label>
+                    <label className="block text-xs font-bold text-[#334155]">
+                      Registered Mobile Number <span className="font-telugu text-[#166534]">/ ఫోన్ నంబర్</span> *
+                    </label>
                     <input
                       type="tel"
                       required
@@ -1341,7 +1552,7 @@ export function CitizenServicesPage() {
                   </div>
                   <div className="flex items-end">
                     <Button type="submit" variant="primary" className="w-full" leftIcon={Search} disabled={trackBusy}>
-                      {trackBusy ? 'Checking...' : 'Track Now'}
+                      {trackBusy ? 'Checking... / వెతుకుతోంది...' : 'Track Status / స్థితి చూడండి'}
                     </Button>
                   </div>
                 </div>
@@ -1370,114 +1581,11 @@ export function CitizenServicesPage() {
                 </div>
               )}
 
-              {trackedData && statusMeta && (
-                <div className="space-y-5 rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xs">
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E8F0] pb-4">
-                    <div>
-                      <p className="font-mono text-xs font-bold text-[#64748B]">
-                        Ref: {trackedData.referenceNumber}
-                        {trackedData.serviceRequestNumber && trackedData.serviceRequestNumber !== trackedData.referenceNumber
-                          ? ` (SR: ${trackedData.serviceRequestNumber})`
-                          : ''}
-                      </p>
-                      <h3 className="mt-1 text-xl font-extrabold text-[#1E293B]">
-                        {trackedData.certificateType?.name}
-                      </h3>
-                      <p className="mt-1 text-xs text-[#475569]">
-                        Citizen: <strong>{trackedData.applicantDetails?.fullName}</strong> &bull;{' '}
-                        {trackedData.panchayatDetails?.panchayatName}, {trackedData.panchayatDetails?.mandalName},{' '}
-                        {trackedData.panchayatDetails?.districtName}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={buildCitizenAcknowledgementDownloadUrl(
-                          trackedData.referenceNumber,
-                          trackMobile || trackedData.applicantDetails?.mobileNumber
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-bold text-[#1E293B] hover:bg-emerald-50 hover:text-[#166534]"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Acknowledgement Letter
-                      </a>
-                      <span className={`rounded-full border px-3.5 py-1 text-xs font-extrabold ${statusMeta.badgeClass}`}>
-                        {trackedData.complaintStatusText ||
-                          (trackedData.recordKind === 'appointment'
-                            ? `Appointment Confirmed (${trackedData.appointmentDetails?.preferredDate} • ${trackedData.appointmentDetails?.timeSlot})`
-                            : statusMeta.label)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {trackedData.applicationStatus === 'certificate_issued' && trackedData.certificateDetails && (
-                    <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-xs space-y-1">
-                      <p className="font-extrabold uppercase text-[#166534]">
-                        Certificate Approved &amp; Issued
-                      </p>
-                      <p className="font-bold text-[#0F172A]">
-                        Certificate No: <span className="font-mono">{trackedData.certificateDetails.certificateNumber}</span>
-                      </p>
-                      <p className="text-[#334155]">
-                        Available for printed download at your Grama Sachivalayam through Computer Operator, Verifier, or Panchayat Secretary.
-                      </p>
-                    </div>
-                  )}
-
-                  {(trackedData.verificationSummary || trackedData.approvalSummary) && (
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
-                      {trackedData.verificationSummary && (
-                        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-                          <p className="font-bold text-[#334155]">Level-1 Verifier</p>
-                          <p className="mt-1">
-                            {trackedData.verificationSummary.verifierName} (ID: {trackedData.verificationSummary.verifierEmployeeId || '—'})
-                          </p>
-                          <p className="text-[#64748B]">Remarks: {trackedData.verificationSummary.remarks}</p>
-                        </div>
-                      )}
-                      {trackedData.approvalSummary && (
-                        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
-                          <p className="font-bold text-[#334155]">Panchayat Secretary</p>
-                          <p className="mt-1 uppercase font-semibold">{trackedData.approvalSummary.decision}</p>
-                          <p className="text-[#64748B]">Remarks: {trackedData.approvalSummary.remarks}</p>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {(trackedData.notifications?.length > 0 || trackedData.history?.length > 0) && (
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
-                      {trackedData.notifications?.length > 0 && (
-                        <div className="space-y-2">
-                          <h4 className="flex items-center gap-1.5 font-extrabold uppercase text-[#334155]">
-                            <Bell className="h-3.5 w-3.5 text-[#D97706]" /> Notifications
-                          </h4>
-                          {trackedData.notifications.map((n) => (
-                            <div key={n.notifId} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3">
-                              <p className="font-bold text-[#1E293B]">{n.title}</p>
-                              <p className="text-[#475569]">{n.message}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {trackedData.history?.length > 0 && (
-                        <div className="space-y-2">
-                          <h4 className="flex items-center gap-1.5 font-extrabold uppercase text-[#334155]">
-                            <History className="h-3.5 w-3.5 text-[#166534]" /> Processing Timeline
-                          </h4>
-                          {trackedData.history.map((h) => (
-                            <div key={h.historyId} className="rounded-xl border border-[#E2E8F0] bg-white p-3">
-                              <p className="font-bold text-[#166534]">{h.action}</p>
-                              <p className="text-[#475569]">{h.remarks}</p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
+              <TrackApplicationView
+                trackedData={trackedData}
+                statusMeta={statusMeta}
+                trackMobile={trackMobile}
+              />
             </div>
           )}
 
@@ -1779,8 +1887,14 @@ export function CitizenServicesPage() {
                     <span className="font-mono">{verifyResult.certificateNumber}</span>
                   </p>
                   <p>
-                    <strong>Certificate Category:</strong> {verifyResult.certificateName}
+                    <strong>Certificate Category:</strong> {verifyResult.certificateTypeName || verifyResult.certificateName}
                   </p>
+                  {verifyResult.bannerSize && (
+                    <p>
+                      <strong>Banner Dimensions:</strong> {verifyResult.bannerSize}
+                      {verifyResult.validUntil ? ` • Valid Until: ${verifyResult.validUntil}` : ''}
+                    </p>
+                  )}
                   <p>
                     <strong>Issued To:</strong> {verifyResult.applicantName}
                   </p>

@@ -42,6 +42,9 @@ export function PanchayatHero({
   const [isHovered, setIsHovered] = useState(false);
   const [naturalDims, setNaturalDims] = useState({});
   const [containerSize, setContainerSize] = useState({ width: 820, height: 430 });
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [failedIds, setFailedIds] = useState({});
   const stageRef = useRef(null);
   const touchStartXRef = useRef(null);
@@ -73,6 +76,14 @@ export function PanchayatHero({
     setActiveIndex(0);
     setFailedIds({});
   }, [panchayat?.panchayatId, slides.length]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setIsDesktopViewport(window.innerWidth >= 1024);
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -128,13 +139,25 @@ export function PanchayatHero({
   // significantly taller portrait or ultra-panoramic photos automatically compress neatly (`object-contain`)
   // over a soft bright ambient backdrop so the photo stays 100% vivid and unclipped.
   const dim = naturalDims[currentKey];
+  const mobileStageHeight = useMemo(() => {
+    if (isDesktopViewport || !dim || !dim.width || !dim.height || !containerSize.width) {
+      return null;
+    }
+    const imgRatio = dim.width / dim.height;
+    const clampedRatio = Math.max(0.75, Math.min(2.15, imgRatio));
+    const ideal = Math.round(containerSize.width / clampedRatio);
+    return Math.max(200, Math.min(440, ideal));
+  }, [isDesktopViewport, dim, containerSize.width]);
+
   const isPortraitOrUltraWide = useMemo(() => {
     if (!dim || !dim.width || !dim.height) return false;
     const imgRatio = dim.width / dim.height;
-    const boxRatio = containerSize.width / Math.max(1, containerSize.height);
+    const activeHeight =
+      !isDesktopViewport && mobileStageHeight ? mobileStageHeight : containerSize.height;
+    const boxRatio = containerSize.width / Math.max(1, activeHeight);
     const ratioDelta = Math.max(imgRatio / boxRatio, boxRatio / imgRatio);
-    return ratioDelta > 1.55;
-  }, [dim, containerSize.width, containerSize.height]);
+    return ratioDelta > (isDesktopViewport ? 1.55 : 1.35);
+  }, [dim, isDesktopViewport, mobileStageHeight, containerSize.width, containerSize.height]);
 
   const goPrev = () => setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
   const goNext = () => setActiveIndex((prev) => (prev + 1) % slides.length);
@@ -248,7 +271,8 @@ export function PanchayatHero({
           <div className="lg:col-span-7">
             <div
               ref={stageRef}
-              className="group relative h-[250px] w-full overflow-hidden rounded-2xl border border-[#CBD5E1]/80 bg-white shadow-lg sm:h-[360px] lg:h-[430px]"
+              style={mobileStageHeight ? { height: `${mobileStageHeight}px` } : undefined}
+              className="group relative h-[240px] w-full overflow-hidden rounded-2xl border border-[#CBD5E1]/80 bg-white shadow-lg transition-[height] duration-500 sm:h-[340px] lg:h-[430px]"
               onMouseEnter={() => setIsHovered(true)}
               onMouseLeave={() => setIsHovered(false)}
               onTouchStart={handleTouchStart}
@@ -293,7 +317,7 @@ export function PanchayatHero({
                 className={`relative z-10 h-full w-full transition-all duration-700 ${
                   isPortraitOrUltraWide
                     ? 'object-contain'
-                    : 'object-cover object-center vms-animate-kenburns'
+                    : 'object-cover object-center lg:vms-animate-kenburns'
                 }`}
               />
 

@@ -210,7 +210,7 @@ export function PanchayatNotifications({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="hidden items-center gap-2 sm:flex">
                 <Button
                   variant="primary"
                   size="sm"

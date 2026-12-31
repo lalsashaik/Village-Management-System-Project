@@ -271,6 +271,10 @@ export function FeedbackProvider({ children }) {
 
       try {
         const res = await nativeFetch(input, init);
+        const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+        if (!contentType.includes('application/json')) {
+          return res;
+        }
         const cloned = res.clone();
         if (res.ok) {
           cloned

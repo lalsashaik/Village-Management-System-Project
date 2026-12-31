@@ -244,18 +244,14 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   }, [filters]);
 
   useEffect(() => {
-    if (employee?.roleDef && serverOnline) {
+    if (employee?.roleDef) {
       loadDriveStatus();
-    } else if (!serverOnline) {
-      setStatusLoading(false);
     }
   }, [employee?.roleDef, serverOnline, loadDriveStatus]);
 
   useEffect(() => {
-    if (employee?.roleDef && serverOnline) {
+    if (employee?.roleDef) {
       loadFiles();
-    } else if (!serverOnline) {
-      setFilesLoading(false);
     }
   }, [employee?.roleDef, serverOnline, loadFiles]);
 
@@ -376,6 +372,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
               !statusLoading &&
               driveStatus &&
               !driveStatus.connected &&
+              !driveStatus.rtdbSyncMode &&
               activeTab !== 'files' && (
                 <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3.5 text-amber-950 shadow-xs sm:flex-row sm:items-center">
                   <div className="flex items-start gap-2.5">

@@ -9,7 +9,10 @@ import administrationRoutes from './routes/administrationRoutes.js';
 import portalRoutes from './routes/portalRoutes.js';
 import certificateRoutes from './routes/certificateRoutes.js';
 import advertisementRoutes from './routes/advertisementRoutes.js';
-import { hydrateDriveTokensFromFirebase } from './services/googleDriveService.js';
+import {
+  getDriveConnectionStatus,
+  hydrateDriveTokensFromFirebase,
+} from './services/googleDriveService.js';
 import { hydrateMailConfigFromFirebase } from './services/mailService.js';
 
 export function createApp() {
@@ -68,7 +71,7 @@ const isMainModule =
 
 if (isMainModule) {
   Promise.allSettled([
-    hydrateDriveTokensFromFirebase(),
+    hydrateDriveTokensFromFirebase().then(() => getDriveConnectionStatus().catch(() => null)),
     hydrateMailConfigFromFirebase(),
   ]).finally(() => {
     const app = createApp();

@@ -268,7 +268,7 @@ export async function getDriveConnectionStatus() {
       };
     }
 
-    return {
+    const connectedResult = {
       ...baseStatus,
       connected: true,
       connectedAccount: {
@@ -277,6 +277,28 @@ export async function getDriveConnectionStatus() {
       },
       rootFolder,
     };
+
+    try {
+      const { db, configured } = getFirebaseAdmin();
+      if (configured && db) {
+        db.ref('vms/driveConnectionMeta')
+          .set({
+            connected: true,
+            authMode,
+            oauthConfigured: baseStatus.oauthConfigured,
+            rootFolderIdConfigured: baseStatus.rootFolderIdConfigured,
+            rootFolderName: baseStatus.rootFolderName,
+            connectedAccount: connectedResult.connectedAccount,
+            rootFolder,
+            updatedAt: new Date().toISOString(),
+          })
+          .catch(() => null);
+      }
+    } catch {
+      // Ignore non-fatal metadata sync
+    }
+
+    return connectedResult;
   } catch (err) {
     return {
       ...baseStatus,

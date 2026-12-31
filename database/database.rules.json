@@ -11,71 +11,74 @@
     },
 
     "locations": {
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
       "states": {
-        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$stateId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "districts": {
-        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "stateId", "districtCode"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$districtId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "revenueDivisions": {
-        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "districtId"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$divisionId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "mandals": {
-        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (query.orderByChild == 'districtId') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (query.orderByChild == 'districtId') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "districtId", "revenueDivisionId", "mandalCode"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$mandalId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "villages": {
-        ".read": "(query.orderByChild == 'mandalId') || (query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'mandalId') || (query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "districtId", "mandalId", "villageCode", "locationType"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$villageId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "panchayats": {
-        ".read": "(query.orderByChild == 'mandalId') || (query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'mandalId') || (query.orderByChild == 'status' && query.equalTo == 'active') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "districtId", "mandalId", "panchayatCode"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$panchayatId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "constituencies": {
-        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (query.orderByChild == 'constituencyType') || (auth != null && auth.token.admin === true)",
+        ".read": "(query.orderByChild == 'status' && query.equalTo == 'active') || (query.orderByChild == 'constituencyType') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["status", "constituencyType", "constituencyCode"],
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$constituencyId": {
-          ".read": "data.child('status').val() === 'active' || (auth != null && auth.token.admin === true)"
+          ".read": "data.child('status').val() === 'active' || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "parts": {
-        ".write": "auth != null && auth.token.admin === true",
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$villageId": {
           ".read": "true",
           "$partId": {
@@ -86,7 +89,8 @@
     },
 
     "mappings": {
-      ".write": "auth != null && auth.token.admin === true",
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
       "districtMandals": {
         "$districtId": {
           ".read": true
@@ -130,138 +134,147 @@
     },
 
     "vms": {
+      "driveConnectionMeta": {
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && auth.token.admin === true"
+      },
+
       "panchayatProfiles": {
-        ".write": "auth != null && auth.token.admin === true",
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$panchayatId": {
-          ".read": "(data.child('status').val() === 'published' || data.child('status').val() === 'approved') || (auth != null && auth.token.admin === true)"
+          ".read": "(data.child('status').val() === 'published' || data.child('status').val() === 'approved') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "panchayatGallery": {
-        ".write": "auth != null && auth.token.admin === true",
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$panchayatId": {
-          ".read": "(query.orderByChild == 'status' && (query.equalTo == 'published' || query.equalTo == 'approved')) || (auth != null && auth.token.admin === true)",
+          ".read": "(query.orderByChild == 'status' && (query.equalTo == 'published' || query.equalTo == 'approved')) || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
           ".indexOn": ["status", "displayOrder", "category"],
           "$imageId": {
-            ".read": "(data.child('status').val() === 'published' || data.child('status').val() === 'approved') || (auth != null && auth.token.admin === true)"
+            ".read": "(data.child('status').val() === 'published' || data.child('status').val() === 'approved') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
           }
         }
       },
 
       "notifications": {
-        ".write": "auth != null && auth.token.admin === true",
-        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (query.orderByChild == 'panchayatId') || (auth != null && auth.token.admin === true)",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (query.orderByChild == 'panchayatId') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["panchayatId", "mandalId", "districtId", "status", "publicationStatus", "visibility", "category", "publishedAt"],
         "$notificationId": {
-          ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+          ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "newsEvents": {
-        ".write": "auth != null && auth.token.admin === true",
-        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (query.orderByChild == 'panchayatId') || (auth != null && auth.token.admin === true)",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (query.orderByChild == 'panchayatId') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         ".indexOn": ["panchayatId", "mandalId", "districtId", "status", "publicationStatus", "visibility", "category", "recordType", "eventDate", "publishedAt"],
         "$recordId": {
-          ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+          ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
         }
       },
 
       "publicContacts": {
-        ".write": "auth != null && auth.token.admin === true",
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$panchayatId": {
-          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
           ".indexOn": ["status", "visibility"],
           "$contactId": {
-            ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+            ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
           }
         }
       },
 
       "panchayatFacilities": {
-        ".write": "auth != null && auth.token.admin === true",
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         "$panchayatId": {
-          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
           ".indexOn": ["status", "visibility", "category"],
           "$facilityId": {
-            ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+            ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
           }
         }
       },
 
       "administration": {
         ".read": true,
-        ".write": "auth != null && auth.token.admin === true"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
 
       "modules": {
-        ".write": "auth != null && auth.token.admin === true",
-        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
         "$moduleKey": {
-          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+          ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
           ".indexOn": ["status", "visibility", "panchayatId", "districtId", "mandalId"],
           "$recordId": {
-            ".read": "(data.child('status').val() === 'published' && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+            ".read": "(data.child('status').val() === 'published' && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
           }
         }
       },
 
       "webManagement": {
         ".read": true,
-        ".write": "auth != null && auth.token.admin === true"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       }
     },
 
     "metadata": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "publicServices": {
-      ".write": "auth != null && auth.token.admin === true",
-      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
       ".indexOn": ["status", "visibility", "category", "panchayatId"],
       "$serviceId": {
-        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
       }
     },
 
     "governmentSchemes": {
-      ".write": "auth != null && auth.token.admin === true",
-      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
       ".indexOn": ["status", "visibility", "category", "governmentLevel", "panchayatId"],
       "$schemeId": {
-        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
       }
     },
 
     "grievanceInformation": {
-      ".write": "auth != null && auth.token.admin === true",
-      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
       ".indexOn": ["status", "visibility", "level", "panchayatId"],
       "$channelId": {
-        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && auth.token.admin === true)"
+        ".read": "((data.child('status').val() === 'published' || data.child('status').val() === 'approved') && data.child('visibility').val() === 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
       }
     },
 
     "departments": {
-      ".write": "auth != null && auth.token.admin === true",
-      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
       ".indexOn": ["status", "visibility", "category"],
       "$departmentId": {
-        ".read": "(data.child('visibility').val() === 'public' && (data.child('status').val() === 'active' || data.child('status').val() === 'published')) || (auth != null && auth.token.admin === true)"
+        ".read": "(data.child('visibility').val() === 'public' && (data.child('status').val() === 'active' || data.child('status').val() === 'published')) || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
       }
     },
 
     "forms-applications": {
-      ".write": "auth != null && auth.token.admin === true",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
       "common": {
         ".read": "true"
       }
     },
 
     "driveFiles": {
-      ".write": "auth != null && auth.token.admin === true",
-      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && auth.token.admin === true)",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".read": "(query.orderByChild == 'visibility' && query.equalTo == 'public') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))",
       ".indexOn": [
         "visibility",
         "status",
@@ -276,33 +289,34 @@
         "uploadedBy"
       ],
       "$fileId": {
-        ".read": "(data.child('publicationStatus').val() === 'published' && data.child('visibility').val() === 'public' && data.child('category').val() === 'Images') || (auth != null && auth.token.admin === true)"
+        ".read": "(data.child('publicationStatus').val() === 'published' && data.child('visibility').val() === 'public' && data.child('category').val() === 'Images') || (auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active'))"
       }
     },
 
     "driveFolders": {
-      ".read": "auth != null && auth.token.admin === true",
-      ".write": "auth != null && auth.token.admin === true"
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "fileAuditLogs": {
-      ".read": "auth != null && auth.token.admin === true",
-      ".write": "auth != null && auth.token.admin === true",
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
       ".indexOn": ["fileId", "employeeUid", "timestamp", "districtId", "mandalId", "villageId"]
     },
 
     "employees": {
-      ".read": "auth != null && auth.token.admin === true",
-      ".write": "auth != null && auth.token.admin === true",
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin' || root.child('employees').child(auth.uid).child('role').val() === 'district_manager' || root.child('employees').child(auth.uid).child('role').val() === 'mandal_manager')",
       ".indexOn": ["employeeId", "officeStatus", "districtId", "mandalId", "villageId"],
       "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true)"
+        ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.uid === $uid || auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin')"
       }
     },
 
     "employeeNumbers": {
-      ".read": "auth != null && auth.token.admin === true",
-      ".write": "auth != null && auth.token.admin === true",
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin')",
       ".indexOn": ["uid", "officeStatus", "districtId", "mandalId", "villageId"],
       "$employeeId": {
         ".read": true
@@ -320,8 +334,8 @@
     },
 
     "admin-data": {
-      ".read": "auth != null && auth.token.admin === true",
-      ".write": "auth != null && auth.token.admin === true",
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
       "cheif-roles": {
         ".read": "true"
       },
@@ -332,55 +346,55 @@
 
     "panchayat-staff": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "sachivalayam-staff": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "higher-admin-data": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "local-admin-data": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "geography-constituency-map": {
       ".read": true,
-      ".write": "auth != null && auth.token.admin === true"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     },
 
     "certificateManagement": {
       "certificateTypes": {
         ".read": true,
-        ".write": "auth != null && auth.token.admin === true",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin')",
         ".indexOn": ["status", "category"]
       },
       "certificateSettings": {
         ".read": true,
-        ".write": "auth != null && auth.token.admin === true"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin')"
       },
       "serviceRequests": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false,
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         ".indexOn": ["serviceRequestNumber", "panchayatId", "status"]
       },
       "citizenAppointments": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "citizenFeedback": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "applications": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false,
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         ".indexOn": [
           "referenceNumber",
           "applicationStatus",
@@ -390,25 +404,34 @@
         ]
       },
       "applicationHistory": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "citizenNotifications": {
-        ".read": "auth != null && auth.token.admin === true",
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "issuedCertificatesIndex": {
         ".read": true,
-        ".write": false
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "referenceLookup": {
-        ".read": false,
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       },
       "dailyCounters": {
-        ".read": false,
-        ".write": false
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+      },
+      "referenceCounters": {
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
       }
+    },
+
+    "advertisementPermissions": {
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
     }
   }
 }

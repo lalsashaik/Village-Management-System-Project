@@ -37,12 +37,22 @@ export function DriveConnectionBanner({
                 className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${
                   loading
                     ? 'border-slate-200 bg-slate-100 text-slate-600'
+                    : isConnected && status?.rtdbSyncMode
+                    ? 'border-sky-200 bg-sky-50 text-[#0B4EA2]'
                     : isConnected
                     ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
                     : 'border-amber-200 bg-amber-50 text-amber-800'
                 }`}
               >
-                {loading ? 'Checking...' : isConnected ? 'Always Connected' : 'Setup Needed'}
+                {loading
+                  ? 'Checking...'
+                  : isConnected && status?.rtdbSyncMode
+                  ? 'Synced via RTDB Index'
+                  : isConnected
+                  ? 'Always Connected'
+                  : status?.rtdbSyncMode
+                  ? 'RTDB Index Mode'
+                  : 'Setup Needed'}
               </span>
               {status?.authMode && (
                 <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-[#64748B]">
@@ -52,21 +62,29 @@ export function DriveConnectionBanner({
             </div>
 
             {isConnected ? (
-              <p className="mt-1 text-xs text-[#64748B]">
-                Account:{' '}
-                <strong className="text-[#1E293B]">
-                  {status?.connectedAccount?.email || 'Authorized Google Account'}
-                </strong>
-                {' • '}Root Folder:{' '}
-                <strong className="text-[#1E293B]">
-                  {status?.rootFolder?.name || status?.rootFolderName || 'VMS-AP'}
-                </strong>
-                {status?.rootFolder?.id && (
-                  <span className="ml-1 text-[11px] text-[#64748B]">
-                    (ID: {status.rootFolder.id})
-                  </span>
+              <div className="mt-1 space-y-0.5 text-xs text-[#64748B]">
+                <p>
+                  Account:{' '}
+                  <strong className="text-[#1E293B]">
+                    {status?.connectedAccount?.email || 'Authorized Google Account'}
+                  </strong>
+                  {' • '}Root Folder:{' '}
+                  <strong className="text-[#1E293B]">
+                    {status?.rootFolder?.name || status?.rootFolderName || 'VMS-AP'}
+                  </strong>
+                  {status?.rootFolder?.id && (
+                    <span className="ml-1 text-[11px] text-[#64748B]">
+                      (ID: {status.rootFolder.id})
+                    </span>
+                  )}
+                </p>
+                {status?.rtdbSyncMode && (
+                  <p className="text-[11px] text-[#0B4EA2]">
+                    Showing synced Drive files &amp; folders from Firebase RTDB ({status?.totalSyncedFiles || 0} indexed).
+                    Deploy the Node API backend (render.yaml) + set VITE_API_BASE_URL for live uploads/OAuth.
+                  </p>
                 )}
-              </p>
+              </div>
             ) : (
               <p className="mt-1 text-xs text-amber-800">
                 {status?.error ||
@@ -87,7 +105,9 @@ export function DriveConnectionBanner({
             Refresh Status
           </Button>
 
-          {(!isConnected || canManageOAuth) && status?.authMode !== 'service_account' && (
+          {(!isConnected || canManageOAuth) &&
+            status?.authMode !== 'service_account' &&
+            !status?.rtdbSyncMode && (
             <Button
               variant="primary"
               size="sm"

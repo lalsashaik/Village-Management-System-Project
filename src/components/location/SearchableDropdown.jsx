@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X, Check, Loader2 } from 'lucide-react';
 
 /**
@@ -25,7 +26,34 @@ export function SearchableDropdown({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const panelRef = useRef(null);
   const searchInputRef = useRef(null);
+  const [dropdownPos, setDropdownPos] = useState(null);
+
+  const updateDropdownPosition = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const spaceBelow = vh - rect.bottom - 14;
+    const spaceAbove = rect.top - 14;
+    const openUpward = spaceBelow < 240 && spaceAbove > spaceBelow;
+    const availableSpace = Math.max(150, openUpward ? spaceAbove : spaceBelow);
+    const listMaxHeight = Math.min(240, Math.max(110, availableSpace - 64));
+    const width = Math.min(rect.width, vw - 16);
+    const left = Math.max(8, Math.min(rect.left, vw - width - 8));
+
+    setDropdownPos({
+      left,
+      width,
+      openUpward,
+      top: openUpward ? undefined : rect.bottom + 6,
+      bottom: openUpward ? vh - rect.top + 6 : undefined,
+      listMaxHeight,
+    });
+  }, []);
 
   const selectedOption = useMemo(
     () => options.find((opt) => opt.id === value) || null,
@@ -51,26 +79,39 @@ export function SearchableDropdown({
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleClickOutside = (event) => {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
+      const inContainer = containerRef.current && containerRef.current.contains(event.target);
+      const inPanel = panelRef.current && panelRef.current.contains(event.target);
+      if (!inContainer && !inPanel) {
         setIsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+    };
   }, [isOpen]);
 
-  // Focus search box when opened
+  // Measure position when opened (only focus search box when user taps search input)
   useEffect(() => {
-    if (isOpen) {
-      setHighlightedIndex(0);
-      const timer = setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 10);
-      return () => clearTimeout(timer);
+    if (!isOpen) {
+      setSearchQuery('');
+      setDropdownPos(null);
+      return undefined;
     }
-    setSearchQuery('');
-    return undefined;
-  }, [isOpen]);
+
+    setHighlightedIndex(0);
+    updateDropdownPosition();
+
+    window.addEventListener('resize', updateDropdownPosition);
+    window.addEventListener('scroll', updateDropdownPosition, true);
+
+    return () => {
+      window.removeEventListener('resize', updateDropdownPosition);
+      window.removeEventListener('scroll', updateDropdownPosition, true);
+    };
+  }, [isOpen, updateDropdownPosition]);
 
   const handleSelectOption = (optionId) => {
     onChange?.(optionId);
@@ -141,6 +182,7 @@ export function SearchableDropdown({
 
       <div className="relative">
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           disabled={disabled}
@@ -202,37 +244,51 @@ export function SearchableDropdown({
           </span>
         </button>
 
-        {isOpen && !disabled && (
-          <div
-            id={listboxId}
-            role="listbox"
-            aria-label={label}
-            className="absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-xl"
-          >
-            {/* Search Input */}
-            <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] p-2">
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-                  aria-hidden="true"
-                />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setHighlightedIndex(0);
-                  }}
-                  placeholder={searchPlaceholder}
-                  aria-label={`Search ${label}`}
-                  className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-3 text-sm text-[#1E293B] placeholder:text-[#94A3B8] focus:border-[#166534]"
-                />
+        {isOpen && !disabled && dropdownPos && typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              ref={panelRef}
+              id={listboxId}
+              role="listbox"
+              aria-label={label}
+              onKeyDown={handleKeyDown}
+              style={{
+                position: 'fixed',
+                left: dropdownPos.left,
+                width: dropdownPos.width,
+                top: dropdownPos.top,
+                bottom: dropdownPos.bottom,
+                zIndex: 90,
+              }}
+              className="overflow-hidden rounded-xl border border-[#CBD5E1] bg-white shadow-2xl ring-1 ring-black/5"
+            >
+              {/* Search Input */}
+              <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] p-2">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+                    aria-hidden="true"
+                  />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setHighlightedIndex(0);
+                    }}
+                    placeholder={searchPlaceholder}
+                    aria-label={`Search ${label}`}
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white py-1.5 pl-8 pr-3 text-sm text-[#1E293B] placeholder:text-[#94A3B8] focus:border-[#166534] focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
 
-            {/* Options List */}
-            <div className="max-h-60 overflow-y-auto p-1.5">
+              {/* Options List */}
+              <div
+                style={{ maxHeight: dropdownPos.listMaxHeight }}
+                className="overflow-y-auto p-1.5"
+              >
               {isLoading ? (
                 <div className="flex items-center justify-center gap-2 py-6 text-xs text-[#64748B]">
                   <Loader2 className="h-4 w-4 animate-spin text-[#166534]" aria-hidden="true" />
@@ -285,7 +341,8 @@ export function SearchableDropdown({
                 })
               )}
             </div>
-          </div>
+          </div>,
+          document.body
         )}
       </div>
 

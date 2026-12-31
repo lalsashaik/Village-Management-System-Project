@@ -62,7 +62,7 @@ export function HomePage() {
       </div>
 
       {/* Centered Fit-to-Viewport Gateway */}
-      <main className="relative z-10 flex flex-1 items-center px-4 py-4 sm:px-6 lg:px-8">
+      <main className="relative z-20 flex flex-1 items-center px-4 py-4 sm:px-6 lg:px-8">
         <div className="mx-auto w-full max-w-4xl space-y-5 sm:space-y-6">
           {/* Site Identity: మన ఊరు | Government of Andhra Pradesh */}
           <header className="text-center vms-animate-fade-up">
@@ -96,7 +96,7 @@ export function HomePage() {
       </main>
 
       {/* Clean Attribution & Copyright Footer */}
-      <footer className="relative z-10 border-t border-emerald-900/10 bg-[#14532D]/95 py-3 text-emerald-50 backdrop-blur-sm">
+      <footer className="relative z-0 border-t border-emerald-900/10 bg-[#14532D]/95 py-3 text-emerald-50 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-1 px-4 text-center text-xs sm:flex-row sm:px-6 lg:px-8">
           <p className="font-medium text-emerald-100/90">
             &copy; {currentYear}{' '}

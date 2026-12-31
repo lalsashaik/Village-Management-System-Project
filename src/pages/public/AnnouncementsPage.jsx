@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { equalTo, orderByChild, query, ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,7 +18,7 @@ import {
 import { PageHeader } from '../../components/common/PageHeader';
 import { Loading } from '../../components/common/Loading';
 import { Button } from '../../components/common/Button';
-import { CategoryFilterButton } from '../../components/common/CategoryFilterButton';
+import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { PortalContextBanner } from '../../components/services/PortalContextBanner';
 import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
 import {
@@ -42,45 +45,55 @@ export function AnnouncementsPage() {
   const [selectedDistrict, setSelectedDistrict] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
 
-  const loadData = async () => {
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      const scopeParams = ctx.hasRouteContext
-        ? {
-            districtId: ctx.district?.districtId,
-            mandalId: ctx.mandal?.mandalId,
-            panchayatId: ctx.panchayat?.panchayatId,
-          }
-        : {};
-      const annRes = await fetchPublicAnnouncements(scopeParams);
-      const merged = (annRes.items || [])
-        .map((item) => ({ ...item, itemKind: 'announcement' }))
-        .sort(
-          (a, b) =>
-            Date.parse(b.publishedAt || b.createdAt || 0) -
-            Date.parse(a.publishedAt || a.createdAt || 0)
-        );
-      setState({ loading: false, items: merged, error: null });
-    } catch {
-      setState({
-        loading: false,
-        items: [],
-        error: 'Unable to load announcements right now. Please try again.',
-      });
-    }
-  };
+  const loadData = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setState((prev) => ({ ...prev, loading: true, error: null }));
+      }
+      try {
+        const scopeParams = ctx.hasRouteContext
+          ? {
+              districtId: ctx.district?.districtId,
+              mandalId: ctx.mandal?.mandalId,
+              panchayatId: ctx.panchayat?.panchayatId,
+            }
+          : {};
+        const annRes = await fetchPublicAnnouncements(scopeParams);
+        const merged = (annRes.items || [])
+          .map((item) => ({ ...item, itemKind: 'announcement' }))
+          .sort(
+            (a, b) =>
+              Date.parse(b.publishedAt || b.createdAt || 0) -
+              Date.parse(a.publishedAt || a.createdAt || 0)
+          );
+        setState({ loading: false, items: merged, error: null });
+      } catch {
+        if (!silent) {
+          setState({
+            loading: false,
+            items: [],
+            error: 'Unable to load announcements right now. Please try again.',
+          });
+        }
+      }
+    },
+    [ctx.hasRouteContext, ctx.district?.districtId, ctx.mandal?.mandalId, ctx.panchayat?.panchayatId]
+  );
 
   useEffect(() => {
     if (ctx.hasRouteContext && ctx.loading) return;
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    ctx.hasRouteContext,
-    ctx.loading,
-    ctx.district?.districtId,
-    ctx.mandal?.mandalId,
-    ctx.panchayat?.panchayatId,
-  ]);
+    loadData({ silent: false });
+  }, [ctx.hasRouteContext, ctx.loading, loadData]);
+
+  useRealtimeSync(
+    () => [
+      query(ref(database, 'vms/notifications'), orderByChild('visibility'), equalTo('public')),
+      query(ref(database, 'vms/newsEvents'), orderByChild('visibility'), equalTo('public')),
+    ],
+    () => loadData({ silent: true }),
+    [ctx.district?.districtId, ctx.mandal?.mandalId, ctx.panchayat?.panchayatId],
+    { enabled: !(ctx.hasRouteContext && ctx.loading) }
+  );
 
   const districtOptions = useMemo(() => {
     const set = new Set(state.items.map((i) => i.districtName).filter(Boolean));
@@ -133,41 +146,31 @@ export function AnnouncementsPage() {
 
       <section className="py-5 sm:py-7">
         <div className="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
-          {/* Search & Filter Controls */}
-          <div className="rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 shadow-xs backdrop-blur-xs sm:p-5">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="relative flex-1">
-                <Search
-                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search announcements and news by title, keyword, authority, or village..."
-                  aria-label="Search announcements and news"
-                  className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
-                />
-              </div>
+          {/* Compact Search Icon + Filter Icon Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-2xs">
+            <p className="text-xs font-semibold text-[#64748B]">
+              Showing <span className="font-bold text-[#166534]">{filtered.length}</span> of {state.items.length}
+            </p>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {!ctx.hasRouteContext && (
-                  <CategoryFilterButton
-                    label="District"
-                    options={districtOptions}
-                    selectedValue={selectedDistrict}
-                    onChange={setSelectedDistrict}
-                  />
-                )}
-                <CategoryFilterButton
-                  label="Filter"
-                  options={categoryOptions}
-                  selectedValue={selectedCategory}
-                  onChange={setSelectedCategory}
-                />
-              </div>
-            </div>
+            <CompactSearchFilterBar
+              searchTerm={searchTerm}
+              onSearchChange={setSearchTerm}
+              searchPlaceholder="Search announcements by title, keyword, or authority..."
+              secondaryFilter={
+                !ctx.hasRouteContext
+                  ? {
+                      label: 'District',
+                      options: districtOptions,
+                      selectedValue: selectedDistrict,
+                      onChange: setSelectedDistrict,
+                    }
+                  : null
+              }
+              filterOptions={categoryOptions}
+              selectedFilter={selectedCategory}
+              onFilterChange={setSelectedCategory}
+              filterLabel="Filter"
+            />
           </div>
 
           {/* Content */}

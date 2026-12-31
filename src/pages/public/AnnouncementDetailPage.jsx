@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { equalTo, orderByChild, query, ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -38,23 +41,33 @@ export function AnnouncementDetailPage() {
     ? `${ctx.portalBaseUrl}/announcements`
     : '/public/announcements';
 
-  useEffect(() => {
-    let active = true;
-    fetchPublicAnnouncements()
-      .then((res) => {
-        if (!active) return;
+  const loadDetail = useCallback(
+    async ({ silent = false } = {}) => {
+      try {
+        const res = await fetchPublicAnnouncements();
         const found = (res.items || []).find(
           (i) => i.recordId === recordId || i.notificationId === recordId
         );
         setState({ loading: false, item: found || null });
-      })
-      .catch(() => {
-        if (active) setState({ loading: false, item: null });
-      });
-    return () => {
-      active = false;
-    };
-  }, [recordId]);
+      } catch {
+        if (!silent) setState({ loading: false, item: null });
+      }
+    },
+    [recordId]
+  );
+
+  useEffect(() => {
+    loadDetail({ silent: false });
+  }, [loadDetail]);
+
+  useRealtimeSync(
+    () => [
+      query(ref(database, 'vms/notifications'), orderByChild('visibility'), equalTo('public')),
+      query(ref(database, 'vms/newsEvents'), orderByChild('visibility'), equalTo('public')),
+    ],
+    () => loadDetail({ silent: true }),
+    [recordId]
+  );
 
   if (state.loading) {
     return <Loading fullScreen label="Loading announcement details..." />;
@@ -89,13 +102,7 @@ export function AnnouncementDetailPage() {
     item.category === 'Important Administrative Notices';
 
   return (
-    <article className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-6">
-        <Button variant="secondary" size="sm" leftIcon={ArrowLeft} onClick={() => navigate(backPath)}>
-          Back to Announcements
-        </Button>
-      </div>
-
+    <article className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="rounded-3xl border border-[#E2E8F0] bg-white/95 p-6 shadow-sm sm:p-10">
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -111,9 +118,20 @@ export function AnnouncementDetailPage() {
           </span>
         </div>
 
-        <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
-          {item.title}
-        </h1>
+        <div className="mt-4 flex items-start gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(backPath)}
+            aria-label="Back"
+            title="Back"
+            className="mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
+            {item.title}
+          </h1>
+        </div>
 
         <div className="mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
           <div className="flex items-start gap-2">

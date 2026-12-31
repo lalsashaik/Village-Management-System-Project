@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { equalTo, orderByChild, query, ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   ArrowLeft,
   ChevronLeft,
@@ -11,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
+import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { Loading } from '../../components/common/Loading';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getPanchayatHomepagePackage } from '../../services/panchayatPortalService';
@@ -34,25 +38,43 @@ export function GalleryPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeIndex, setActiveIndex] = useState(null);
 
-  const loadStandalone = useCallback(async () => {
-    if (data || !districtId || !mandalId || !panchayatId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const pkg = await getPanchayatHomepagePackage(districtId, mandalId, panchayatId);
-      setFallbackImages(Array.isArray(pkg?.villageGallery) ? pkg.villageGallery : []);
-    } catch {
-      setFallbackImages([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [data, districtId, mandalId, panchayatId]);
+  const loadStandalone = useCallback(
+    async ({ silent = false } = {}) => {
+      if (data || !districtId || !mandalId || !panchayatId) {
+        if (!silent) setLoading(false);
+        return;
+      }
+      if (!silent) setLoading(true);
+      try {
+        const pkg = await getPanchayatHomepagePackage(districtId, mandalId, panchayatId);
+        setFallbackImages(Array.isArray(pkg?.villageGallery) ? pkg.villageGallery : []);
+      } catch {
+        if (!silent) setFallbackImages([]);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [data, districtId, mandalId, panchayatId]
+  );
 
   useEffect(() => {
-    loadStandalone();
+    loadStandalone({ silent: false });
   }, [loadStandalone]);
+
+  useRealtimeSync(
+    () => [
+      panchayatId
+        ? query(
+            ref(database, `vms/panchayatGallery/${panchayatId}`),
+            orderByChild('status'),
+            equalTo('published')
+          )
+        : null,
+    ],
+    () => loadStandalone({ silent: true }),
+    [districtId, mandalId, panchayatId],
+    { enabled: Boolean(!data && panchayatId) }
+  );
 
   const allImages = useMemo(() => {
     const raw = Array.isArray(data?.villageGallery) ? data.villageGallery : fallbackImages;
@@ -93,82 +115,40 @@ export function GalleryPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-6 sm:px-5 lg:px-6">
-      {/* Header Bar */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-[#E2E8F0] bg-white/95 p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
-            {panchayatTitle ? `${panchayatTitle} ` : ''}
-            {t('Photo Gallery')}
-          </h1>
-          <p className="mt-1 text-sm text-[#64748B]">
-            {t('Complete collection of approved village and community photographs.')}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={ArrowLeft}
+      {/* Header Bar with Back Arrow left of title & Search/Filter Icons */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-2xs sm:px-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
             onClick={() => navigate(portalBaseUrl || '/public')}
+            aria-label={t('Back')}
+            title={t('Back')}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
           >
-            {t('Back to Home')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={RefreshCw}
-            onClick={() => (outlet.reload ? outlet.reload() : loadStandalone())}
-          >
-            {t('Refresh')}
-          </Button>
-        </div>
-      </div>
-
-      {/* Search & Category Filters */}
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:p-5">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={t('Search gallery photos...')}
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2 pl-10 pr-4 text-sm text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
-            />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-2xl">
+              {panchayatTitle ? `${panchayatTitle} ` : ''}
+              {t('Photo Gallery')}
+            </h1>
+            <p className="text-xs text-[#64748B]">
+              {t('Showing')} <span className="font-bold text-[#166534]">{filteredImages.length}</span>{' '}
+              {t('of')} {allImages.length}
+            </p>
           </div>
-
-          <p className="text-xs font-semibold text-[#64748B]">
-            {t('Showing')} <span className="font-bold text-[#166534]">{filteredImages.length}</span>{' '}
-            {t('of')} {allImages.length}
-          </p>
         </div>
 
-        {categories.length > 1 && (
-          <div className="mt-3.5 flex flex-wrap gap-2">
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-full border px-3.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? 'border-[#166534] bg-[#166534] text-white shadow-xs'
-                      : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#166534]/40 hover:text-[#166534]'
-                  }`}
-                >
-                  {t(cat)}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <CompactSearchFilterBar
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Search gallery photos..."
+          filterOptions={categories.length > 1 ? categories : null}
+          selectedFilter={selectedCategory}
+          onFilterChange={setSelectedCategory}
+          filterLabel="Filter"
+          translate={t}
+        />
       </div>
 
       {/* Photos Grid */}

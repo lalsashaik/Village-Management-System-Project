@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   ArrowLeft,
   Building2,
@@ -144,30 +147,42 @@ export function AboutPanchayatPage() {
   const [apiConstituencies, setApiConstituencies] = useState({ assembly: [], parliamentary: [] });
   const [loading, setLoading] = useState(true);
 
-  const loadAbout = useCallback(async () => {
-    if (!panchayatId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetchPublicAboutPanchayat({ districtId, mandalId, panchayatId });
-      setAboutData(res.aboutProfile || null);
-      setLocalAdmin(
-        res.localAdministration || { sarpanch: null, secretary: null, wardMembers: [] }
-      );
-      setApiConstituencies(res.constituencies || { assembly: [], parliamentary: [] });
-    } catch {
-      setAboutData(null);
-      setApiConstituencies({ assembly: [], parliamentary: [] });
-    } finally {
-      setLoading(false);
-    }
-  }, [districtId, mandalId, panchayatId]);
+  const loadAbout = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!panchayatId) {
+        if (!silent) setLoading(false);
+        return;
+      }
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetchPublicAboutPanchayat({ districtId, mandalId, panchayatId });
+        setAboutData(res.aboutProfile || null);
+        setLocalAdmin(
+          res.localAdministration || { sarpanch: null, secretary: null, wardMembers: [] }
+        );
+        setApiConstituencies(res.constituencies || { assembly: [], parliamentary: [] });
+      } catch {
+        if (!silent) {
+          setAboutData(null);
+          setApiConstituencies({ assembly: [], parliamentary: [] });
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [districtId, mandalId, panchayatId]
+  );
 
   useEffect(() => {
-    loadAbout();
+    loadAbout({ silent: false });
   }, [loadAbout]);
+
+  useRealtimeSync(
+    () => [ref(database, 'vms/webManagement'), ref(database, 'vms/administration')],
+    () => loadAbout({ silent: true }),
+    [districtId, mandalId, panchayatId],
+    { enabled: Boolean(panchayatId) }
+  );
 
   const panchayatTitle = t(
     aboutData?.basicInfo?.panchayatName || profile?.name || panchayat?.panchayatName,
@@ -204,58 +219,33 @@ export function AboutPanchayatPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-6 sm:px-5 lg:px-6">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={ArrowLeft}
-          onClick={() => navigate(portalBaseUrl || '/public')}
-        >
-          {t('Back to Home')}
-        </Button>
-
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" leftIcon={RefreshCw} onClick={loadAbout} disabled={loading}>
-            {t('Refresh')}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              navigate(portalBaseUrl ? `${portalBaseUrl}/administration` : '/public/administration')
-            }
-          >
-            {t('Administration')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() =>
-              navigate(portalBaseUrl ? `${portalBaseUrl}/facilities` : '/public/facilities')
-            }
-          >
-            {t('Facilities')}
-          </Button>
-        </div>
-      </div>
-
-      {/* Executive Summary Banner */}
+      {/* Executive Summary Banner with Back Arrow left of title */}
       <section className="overflow-hidden rounded-3xl border border-emerald-900/15 bg-white shadow-sm">
         <div className="bg-gradient-to-r from-[#14532D] via-[#166534] to-[#0F766E] px-6 py-5 text-white">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FCD34D]">
-                {t('Panchayat Profile View')} &bull; {districtTitle} &bull; {mandalTitle}
-              </p>
-              <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                {panchayatTitle} {t('Gram Panchayat')}
-              </h1>
-              {revDivTitle && (
-                <p className="mt-0.5 text-xs text-emerald-100">
-                  {t('Revenue Division')}: {revDivTitle}
+            <div className="flex items-start gap-3">
+              <button
+                type="button"
+                onClick={() => navigate(portalBaseUrl || '/public')}
+                aria-label={t('Back')}
+                title={t('Back')}
+                className="mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#FCD34D]">
+                  {t('Panchayat Profile View')} &bull; {districtTitle} &bull; {mandalTitle}
                 </p>
-              )}
+                <h1 className="mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  {panchayatTitle} {t('Gram Panchayat')}
+                </h1>
+                {revDivTitle && (
+                  <p className="mt-0.5 text-xs text-emerald-100">
+                    {t('Revenue Division')}: {revDivTitle}
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-2.5">

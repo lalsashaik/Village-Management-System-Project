@@ -12,7 +12,9 @@ import {
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { ref, get, query, orderByChild, equalTo } from 'firebase/database';
 import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { Button } from '../../components/common/Button';
+import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { Loading } from '../../components/common/Loading';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import {
@@ -55,9 +57,10 @@ export function DownloadsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
 
-  const loadDownloads = useCallback(async () => {
-    setLoading(true);
-    const collected = [];
+  const loadDownloads = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      const collected = [];
     const seenKeys = new Set();
 
     const pushDoc = (doc) => {
@@ -184,12 +187,22 @@ export function DownloadsPage() {
     }
 
     setItems(collected);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [districtId, mandalId, panchayatId]);
 
   useEffect(() => {
-    loadDownloads();
+    loadDownloads({ silent: false });
   }, [loadDownloads]);
+
+  useRealtimeSync(
+    () => [
+      ref(database, 'forms-applications/common'),
+      query(ref(database, 'vms/notifications'), orderByChild('visibility'), equalTo('public')),
+      query(ref(database, 'vms/newsEvents'), orderByChild('visibility'), equalTo('public')),
+    ],
+    () => loadDownloads({ silent: true }),
+    [districtId, mandalId, panchayatId]
+  );
 
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -248,48 +261,23 @@ export function DownloadsPage() {
         </div>
       </div>
 
-      {/* Search & Category Filter Pills */}
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-xs sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={t('Search forms, notices, documents...')}
-              className="w-full rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] py-2.5 pl-10 pr-4 text-sm text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
-            />
-          </div>
+      {/* Compact Search Icon & Filter Icon Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-2xs">
+        <p className="text-xs font-semibold text-[#64748B]">
+          {t('Showing')} <span className="font-bold text-[#166534]">{filteredItems.length}</span>{' '}
+          {t('of')} {items.length}
+        </p>
 
-          <p className="text-xs font-semibold text-[#64748B]">
-            {t('Showing')} <span className="font-bold text-[#166534]">{filteredItems.length}</span>{' '}
-            {t('of')} {items.length}
-          </p>
-        </div>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          {DOWNLOAD_CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                  active
-                    ? 'border-[#166534] bg-[#166534] text-white shadow-xs'
-                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:border-[#166534]/40 hover:text-[#166534]'
-                }`}
-              >
-                {t(cat)}
-              </button>
-            );
-          })}
-        </div>
+        <CompactSearchFilterBar
+          searchTerm={searchTerm}
+          onSearchChange={setSearchTerm}
+          searchPlaceholder="Search forms, notices, documents..."
+          filterOptions={DOWNLOAD_CATEGORIES}
+          selectedFilter={selectedCategory}
+          onFilterChange={setSelectedCategory}
+          filterLabel="Filter"
+          translate={t}
+        />
       </div>
 
       {/* Downloads Grid / States */}

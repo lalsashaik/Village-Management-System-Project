@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { equalTo, orderByChild, query, ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import { Award, Info, AlertCircle, RefreshCw, Compass } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Loading } from '../../components/common/Loading';
@@ -32,8 +35,10 @@ export function GovernmentSchemesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [activeScheme, setActiveScheme] = useState(null);
 
-  const loadSchemes = async (panchayatId = null) => {
-    setSchemesState((prev) => ({ ...prev, loading: true, error: null }));
+  const loadSchemes = useCallback(async (panchayatId = null, { silent = false } = {}) => {
+    if (!silent) {
+      setSchemesState((prev) => ({ ...prev, loading: true, error: null }));
+    }
     try {
       const res = await getGovernmentSchemes(panchayatId);
       setSchemesState({
@@ -43,19 +48,30 @@ export function GovernmentSchemesPage() {
         error: null,
       });
     } catch {
-      setSchemesState({
-        loading: false,
-        items: [],
-        notice: null,
-        error: 'Unable to load government schemes right now. Please try again.',
-      });
+      if (!silent) {
+        setSchemesState({
+          loading: false,
+          items: [],
+          notice: null,
+          error: 'Unable to load government schemes right now. Please try again.',
+        });
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (ctx.hasRouteContext && ctx.loading) return;
-    loadSchemes(ctx.panchayat?.panchayatId || null);
-  }, [ctx.hasRouteContext, ctx.loading, ctx.panchayat?.panchayatId]);
+    loadSchemes(ctx.panchayat?.panchayatId || null, { silent: false });
+  }, [ctx.hasRouteContext, ctx.loading, ctx.panchayat?.panchayatId, loadSchemes]);
+
+  useRealtimeSync(
+    () => [
+      query(ref(database, 'governmentSchemes'), orderByChild('visibility'), equalTo('public')),
+    ],
+    () => loadSchemes(ctx.panchayat?.panchayatId || null, { silent: true }),
+    [ctx.panchayat?.panchayatId],
+    { enabled: !(ctx.hasRouteContext && ctx.loading) }
+  );
 
   const filteredItems = useMemo(
     () =>

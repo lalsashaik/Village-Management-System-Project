@@ -33,7 +33,7 @@ export const appConfig = {
     { code: 'te', label: 'Telugu', nativeLabel: 'తెలుగు' },
   ],
   contactPlaceholder: {
-    email: 'support@manaooru-ap.example.org (To Be Updated)',
+    email: 'web.vdkgpgs@gmail.com',
     helpline: 'Citizen Helpline: 1800-XXX-XXXX (To Be Updated)',
     address: 'Citizen Information Desk, Andhra Pradesh (Address To Be Updated)',
     hours: 'Mon – Sat, 9:30 AM – 5:30 PM',

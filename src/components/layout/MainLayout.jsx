@@ -1,29 +1,12 @@
-import { useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import { AnnouncementBar } from './AnnouncementBar';
 import { PublicHeader } from './PublicHeader';
 import { PublicFooter } from './PublicFooter';
 import { ScrollToTopButton } from '../common/ScrollToTopButton';
-import { scrollToSection } from '../../utils/scrollUtils';
+import { useHistoryScrollRestoration } from '../../utils/scrollHistory';
 
 export function MainLayout({ children }) {
-  const location = useLocation();
-
-  useEffect(() => {
-    if (location.hash) {
-      const timer = setTimeout(() => {
-        scrollToSection(location.hash);
-      }, 60);
-      return () => clearTimeout(timer);
-    }
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-    const raf = window.requestAnimationFrame(() => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [location.pathname, location.search, location.hash]);
+  useHistoryScrollRestoration();
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#1E293B]">

@@ -106,16 +106,7 @@ export function StaffProfilesPage() {
     if (!key) next.delete('category');
     else next.set('category', key);
     setSearchParams(next);
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
   };
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [selectedCategory]);
 
   const panchayatDisplay = t(
     outlet?.panchayat?.panchayatName || data?.location?.panchayatName || panchayatId,
@@ -220,7 +211,7 @@ export function StaffProfilesPage() {
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <h2 className="text-lg font-extrabold text-[#1E293B] sm:text-xl">
+            <h2 className="break-words text-base font-extrabold leading-snug text-[#1E293B] sm:text-xl">
               {t(activeCategoryMeta?.title || 'Staff')} — {panchayatDisplay}
             </h2>
           </div>

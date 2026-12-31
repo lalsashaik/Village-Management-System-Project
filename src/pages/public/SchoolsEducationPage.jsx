@@ -21,9 +21,9 @@ import {
 } from 'lucide-react';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
-import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { FacilityPhotoCarousel } from '../../components/common/FacilityPhotoCarousel';
 import { Loading } from '../../components/common/Loading';
+import { SectionHeaderBar } from '../../components/common/SectionHeaderBar';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { fetchPublicEducationDirectory } from '../../services/portalApiService';
 
@@ -195,9 +195,6 @@ export function SchoolsEducationPage({ onBack = null, backLabel = 'Back to Facil
   );
 
   useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
     loadEducation({ silent: false });
   }, [loadEducation]);
 
@@ -250,40 +247,20 @@ export function SchoolsEducationPage({ onBack = null, backLabel = 'Back to Facil
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-6 sm:px-5 lg:px-6 lg:py-8">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-2xs">
-        <div className="flex items-center gap-3 min-w-0">
-          {onBack && (
-            <button
-              type="button"
-              onClick={onBack}
-              aria-label={t('Back')}
-              title={t('Back')}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </button>
-          )}
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-extrabold text-[#1E293B] sm:text-xl">
-              {t('Schools & Education')}
-            </h2>
-            <p className="text-xs text-[#64748B]">
-              {filteredItems.length} {t('Facilities')}
-            </p>
-          </div>
-        </div>
-
-        <CompactSearchFilterBar
-          searchTerm={searchTerm}
-          onSearchChange={setSearchTerm}
-          searchPlaceholder="Search schools, UDISE code, libraries..."
-          filterOptions={EDUCATION_CATEGORIES}
-          selectedFilter={selectedCategory}
-          onFilterChange={setSelectedCategory}
-          filterLabel="Filter"
-          translate={t}
-        />
-      </div>
+      <SectionHeaderBar
+        onBack={onBack}
+        icon={GraduationCap}
+        title={t('Schools & Education')}
+        badges={[{ label: `${filteredItems.length} ${t('Facilities')}`, tone: 'emerald' }]}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search schools, UDISE code, libraries..."
+        filterOptions={EDUCATION_CATEGORIES}
+        selectedFilter={selectedCategory}
+        onFilterChange={setSelectedCategory}
+        filterLabel="Filter"
+        translate={t}
+      />
 
       {loading ? (
         <Loading label={t('Loading Schools & Education...')} />

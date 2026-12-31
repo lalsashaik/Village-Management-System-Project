@@ -409,16 +409,7 @@ export function CitizenServicesPage() {
       next.set('tab', tabId);
     }
     setSearchParams(next);
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
   };
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [activeTab]);
 
   // Dynamic Firebase catalogs (Certificates + Public Services + Departments)
   const [catalogLoading, setCatalogLoading] = useState(true);

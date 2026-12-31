@@ -271,16 +271,7 @@ export function AdministrationPublicPage() {
     if (!normalized) next.delete('section');
     else next.set('section', normalized);
     setSearchParams(next);
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
   };
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [selectedCard]);
 
   const districtDisplay = t(
     outlet?.district?.districtName || data?.location?.districtName || districtId,
@@ -459,7 +450,7 @@ export function AdministrationPublicPage() {
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <h2 className="truncate text-lg font-extrabold text-[#1E293B] sm:text-xl">
+              <h2 className="break-words text-base font-extrabold leading-snug text-[#1E293B] sm:text-xl">
                 {selectedCard === 'district' && districtDisplay
                   ? `${t('District Level Administration')} — ${districtDisplay}`
                   : selectedCard === 'mandal' && mandalDisplay

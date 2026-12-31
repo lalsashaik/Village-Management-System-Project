@@ -30,9 +30,9 @@ import {
 } from 'lucide-react';
 import { useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
-import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { FacilityPhotoCarousel } from '../../components/common/FacilityPhotoCarousel';
 import { Loading } from '../../components/common/Loading';
+import { SectionHeaderBar } from '../../components/common/SectionHeaderBar';
 import { SchoolsEducationPage } from './SchoolsEducationPage';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { fetchPublicFacilitiesDirectory } from '../../services/portalApiService';
@@ -495,18 +495,9 @@ export function FacilitiesPage() {
     const next = new URLSearchParams(searchParams);
     if (!key) next.delete('category');
     else next.set('category', key);
-    // Push history entry so Mobile/Browser Back returns to Facilities categories instead of leaving the page
+    // Push history entry so Mobile/Browser Back returns to previous scroll offset cleanly
     setSearchParams(next);
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
   };
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [selectedCategory]);
 
   const activeCategoryMeta =
     FACILITY_CATEGORY_CARDS.find((c) => c.key === selectedCategory) || null;
@@ -728,60 +719,50 @@ export function FacilitiesPage() {
       ) : (
         /* ==================== CATEGORY DETAIL VIEW ==================== */
         <section className="space-y-5">
-          {/* Header with Back Arrow left of title + Compact Search/Filter Icons */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-2xs">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => selectCategory(null)}
-                aria-label={t('Back')}
-                title={t('Back')}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <div className="min-w-0">
-                <h2 className="truncate text-lg font-extrabold text-[#1E293B] sm:text-xl">
-                  {t(activeCategoryMeta?.title || 'Facilities')}
-                </h2>
-                <p className="text-xs text-[#64748B]">
-                  {panchayatDisplayName} &bull; {rawInsideCount} {t('In Village')}
-                  {rawNearestCount > 0 ? ` • ${rawNearestCount} ${t('Nearest Nearby')}` : ''}
-                </p>
-              </div>
-            </div>
-
-            <CompactSearchFilterBar
-              searchTerm={searchTerm}
-              onSearchChange={setSearchTerm}
-              searchPlaceholder="Search name, code, or address..."
-              filterOptions={
-                selectedCategory === 'transportation'
+          <SectionHeaderBar
+            onBack={() => selectCategory(null)}
+            icon={activeCategoryMeta?.icon}
+            title={t(activeCategoryMeta?.title || 'Facilities')}
+            subtitle={panchayatDisplayName}
+            badges={[
+              ...(rawInsideCount > 0
+                ? [{ label: `${rawInsideCount} ${t('In Village')}`, tone: 'emerald' }]
+                : []),
+              ...(rawNearestCount > 0
+                ? [{ label: `${rawNearestCount} ${t('Nearest Nearby')}`, tone: 'amber' }]
+                : []),
+            ]}
+            searchTerm={searchTerm}
+            onSearchChange={setSearchTerm}
+            searchPlaceholder="Search name, code, or address..."
+            filterOptions={
+              selectedCategory === 'transportation'
+                ? [
+                    { value: 'all', label: 'All Hubs' },
+                    ...(rawInsideCount > 0
+                      ? [{ value: 'within', label: `Inside ${panchayatDisplayName}` }]
+                      : []),
+                    { value: 'bus', label: 'Bus Stops & Stands' },
+                    { value: 'railway', label: 'Nearest Railway Stations' },
+                    { value: 'airport', label: 'Nearest Airport' },
+                  ]
+                : rawInsideCount > 0 && rawNearestCount > 0
                   ? [
-                      { value: 'all', label: 'All Hubs' },
-                      { value: 'within', label: `Inside ${panchayatDisplayName}` },
-                      { value: 'bus', label: 'Bus Stops & Stands' },
-                      { value: 'railway', label: 'Nearest Railway Stations' },
-                      { value: 'airport', label: 'Nearest Airport' },
+                      { value: 'all', label: `All (${rawCategoryItems.length})` },
+                      { value: 'within', label: `Inside ${panchayatDisplayName} (${rawInsideCount})` },
+                      { value: 'nearest', label: `Nearest Nearby (${rawNearestCount})` },
                     ]
-                  : rawInsideCount > 0 && rawNearestCount > 0
-                    ? [
-                        { value: 'all', label: `All (${rawCategoryItems.length})` },
-                        { value: 'within', label: `Inside ${panchayatDisplayName} (${rawInsideCount})` },
-                        { value: 'nearest', label: `Nearest Nearby (${rawNearestCount})` },
-                      ]
-                    : null
-              }
-              selectedFilter={selectedCategory === 'transportation' ? transportFilter : scopeFilter}
-              onFilterChange={(val) =>
-                selectedCategory === 'transportation'
-                  ? setTransportFilter(val)
-                  : setScopeFilter(val)
-              }
-              filterLabel="Filter"
-              translate={t}
-            />
-          </div>
+                  : null
+            }
+            selectedFilter={selectedCategory === 'transportation' ? transportFilter : scopeFilter}
+            onFilterChange={(val) =>
+              selectedCategory === 'transportation'
+                ? setTransportFilter(val)
+                : setScopeFilter(val)
+            }
+            filterLabel="Filter"
+            translate={t}
+          />
 
           {/* Dedicated Transportation Hub Status Summary */}
           {selectedCategory === 'transportation' && (
@@ -807,15 +788,23 @@ export function FacilitiesPage() {
                           : 'bg-amber-200 text-amber-950'
                       }`}
                     >
-                      {transportSummary.bus.hasBusStandWithin ? t('Stand In Village') : t('Stop Only / Stand Nearest')}
+                      {transportSummary.bus.hasBusStandWithin
+                        ? t('Stand In Village')
+                        : transportSummary.bus.hasWithin
+                          ? t('Stop In Village • Stand Nearest')
+                          : t(`Not in ${panchayatDisplayName} • Nearest`)}
                     </span>
                   </div>
                   <p className="mt-2 text-xs font-semibold text-[#334155]">
                     {transportSummary.bus.hasBusStandWithin
                       ? transportSummary.bus.within[0]?.title
-                      : `${t('Local bus stop inside village')}. ${t('Nearest Bus Station')}: ${
-                          transportSummary.bus.nearest[0]?.title || 'Gopalapuram APSRTC (5 km)'
-                        }`}
+                      : transportSummary.bus.hasWithin
+                        ? `${transportSummary.bus.within[0]?.title}. ${t('Nearest Bus Station')}: ${
+                            transportSummary.bus.nearest[0]?.title || 'Gopalapuram APSRTC (5 km)'
+                          }`
+                        : `${t('Nearest')}: ${
+                            transportSummary.bus.nearest[0]?.title || 'Gopalapuram APSRTC'
+                          } (${transportSummary.bus.nearest[0]?.distanceKm || '5 km'})`}
                   </p>
                 </div>
 

@@ -44,8 +44,8 @@ export function PublicFooter({ portalBaseUrl = '' }) {
             </p>
           </div>
 
-          {/* Quick Links */}
-          <div>
+          {/* Quick Links (Hidden on mobile < md to keep mobile footer compact) */}
+          <div className="hidden md:block">
             <h3 className="text-sm font-bold uppercase tracking-wider text-white">
               Quick Links
             </h3>
@@ -63,8 +63,8 @@ export function PublicFooter({ portalBaseUrl = '' }) {
             </ul>
           </div>
 
-          {/* Public Information & Directory Links */}
-          <div>
+          {/* Public Information & Directory Links (Hidden on mobile < md) */}
+          <div className="hidden md:block">
             <h3 className="text-sm font-bold uppercase tracking-wider text-white">
               Public Services &amp; Info
             </h3>

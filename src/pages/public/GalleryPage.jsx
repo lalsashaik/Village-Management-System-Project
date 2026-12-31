@@ -14,8 +14,8 @@ import {
 } from 'lucide-react';
 import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
-import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { Loading } from '../../components/common/Loading';
+import { SectionHeaderBar } from '../../components/common/SectionHeaderBar';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getPanchayatHomepagePackage } from '../../services/panchayatPortalService';
 import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
@@ -115,41 +115,20 @@ export function GalleryPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-6 sm:px-5 lg:px-6">
-      {/* Header Bar with Back Arrow left of title & Search/Filter Icons */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-2xs sm:px-5">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => navigate(portalBaseUrl || '/public')}
-            aria-label={t('Back')}
-            title={t('Back')}
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-extrabold tracking-tight text-[#1E293B] sm:text-2xl">
-              {panchayatTitle ? `${panchayatTitle} ` : ''}
-              {t('Photo Gallery')}
-            </h1>
-            <p className="text-xs text-[#64748B]">
-              {t('Showing')} <span className="font-bold text-[#166534]">{filteredImages.length}</span>{' '}
-              {t('of')} {allImages.length}
-            </p>
-          </div>
-        </div>
-
-        <CompactSearchFilterBar
-          searchTerm={searchTerm}
-          onSearchChange={setSearchTerm}
-          searchPlaceholder="Search gallery photos..."
-          filterOptions={categories.length > 1 ? categories : null}
-          selectedFilter={selectedCategory}
-          onFilterChange={setSelectedCategory}
-          filterLabel="Filter"
-          translate={t}
-        />
-      </div>
+      <SectionHeaderBar
+        onBack={() => navigate(portalBaseUrl || '/public')}
+        icon={ImageIcon}
+        title={`${panchayatTitle ? `${panchayatTitle} ` : ''}${t('Photo Gallery')}`}
+        badges={[{ label: `${filteredImages.length} / ${allImages.length} ${t('Photos')}`, tone: 'emerald' }]}
+        searchTerm={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Search gallery photos..."
+        filterOptions={categories.length > 1 ? categories : null}
+        selectedFilter={selectedCategory}
+        onFilterChange={setSelectedCategory}
+        filterLabel="Filter"
+        translate={t}
+      />
 
       {/* Photos Grid */}
       {loading ? (

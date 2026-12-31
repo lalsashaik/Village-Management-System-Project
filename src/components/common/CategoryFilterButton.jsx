@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { Check, ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 /**
- * Compact popover Filter button replacing sprawling multi-row category chips.
+ * Compact popover Filter button with clean icon-only or labeled modes.
+ * Case-insensitively treats "All" / "all" as unfiltered.
  */
 export function CategoryFilterButton({
   label = 'Filter',
@@ -41,7 +42,9 @@ export function CategoryFilterButton({
   );
   const activeOption =
     normalizedOptions.find((o) => o.value === selectedValue) || normalizedOptions[0];
-  const isFiltered = selectedValue && selectedValue !== 'All';
+  const defaultValue = normalizedOptions[0]?.value ?? 'All';
+  const isFiltered =
+    Boolean(selectedValue) && String(selectedValue).toLowerCase() !== 'all';
 
   return (
     <div ref={containerRef} className="relative inline-block">
@@ -51,11 +54,15 @@ export function CategoryFilterButton({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={translate(label)}
-        title={isFiltered ? `${translate(label)}: ${translate(activeOption?.label || selectedValue)}` : translate(label)}
+        title={
+          isFiltered
+            ? `${translate(label)}: ${translate(activeOption?.label || selectedValue)}`
+            : translate(label)
+        }
         className={`relative inline-flex items-center justify-center gap-2 rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
           iconOnly ? 'h-9 w-9 p-0' : 'px-3.5 py-2 text-xs font-bold'
         } ${
-          isFiltered
+          isFiltered || open
             ? 'border-[#166534] bg-emerald-50 text-[#166534]'
             : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#1E293B] hover:border-[#166534]/50 hover:bg-white'
         }`}
@@ -89,33 +96,54 @@ export function CategoryFilterButton({
         <div
           role="listbox"
           aria-label={label}
-          className={`absolute top-full z-40 mt-2 max-h-80 w-64 overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-1.5 shadow-xl ${
+          className={`absolute top-full z-50 mt-2 w-60 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl ring-1 ring-black/5 ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
         >
-          {normalizedOptions.map((opt) => {
-            const isSelected = opt.value === selectedValue;
-            return (
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#475569]">
+              {translate(label)}
+            </span>
+            {isFiltered && (
               <button
-                key={opt.value}
                 type="button"
-                role="option"
-                aria-selected={isSelected}
                 onClick={() => {
-                  onChange?.(opt.value);
+                  onChange?.(defaultValue);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-emerald-50 font-bold text-[#166534]'
-                    : 'text-[#334155] hover:bg-slate-50 hover:text-[#166534]'
-                }`}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#166534] hover:underline cursor-pointer"
               >
-                <span className="truncate">{translate(opt.label)}</span>
-                {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#166534]" />}
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>{translate('Reset')}</span>
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <div className="max-h-64 space-y-0.5 overflow-y-auto p-1.5">
+            {normalizedOptions.map((opt) => {
+              const isSelected = opt.value === selectedValue;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => {
+                    onChange?.(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-emerald-50 font-bold text-[#166534]'
+                      : 'text-[#334155] hover:bg-slate-50 hover:text-[#166534]'
+                  }`}
+                >
+                  <span className="truncate">{translate(opt.label)}</span>
+                  {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-[#166534]" />}
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

@@ -917,7 +917,8 @@ export async function saveEducationFacilityRecord({ body = {}, files = [], emplo
   if (Array.isArray(existing.photos)) {
     const keptUrls = new Set(retainedPhotos.map((p) => p.imageUrl));
     for (const oldPhoto of existing.photos) {
-      if (oldPhoto?.driveFileId && !keptUrls.has(oldPhoto.imageUrl)) {
+      const isSharedSeededPhoto = String(oldPhoto?.photoId || '').startsWith('real_');
+      if (oldPhoto?.driveFileId && !isSharedSeededPhoto && !keptUrls.has(oldPhoto.imageUrl)) {
         await deleteFileFromDrive(oldPhoto.driveFileId).catch(() => null);
       }
     }
@@ -999,6 +1000,18 @@ export async function saveEducationFacilityRecord({ body = {}, files = [], emplo
     studentStrength: String(body.studentStrength || '').trim() || undefined,
     headName: String(body.headName || '').trim() || undefined,
     timings: String(body.timings || '').trim() || undefined,
+    isWithinVillage:
+      body.isWithinVillage === undefined
+        ? existing.isWithinVillage
+        : body.isWithinVillage === true || body.isWithinVillage === 'true',
+    distanceKm:
+      body.isWithinVillage === true || body.isWithinVillage === 'true'
+        ? undefined
+        : String(body.distanceKm || '').trim() || undefined,
+    stationCode: String(body.stationCode || '').trim() || undefined,
+    ifscCode: String(body.ifscCode || '').trim() || undefined,
+    micrCode: String(body.micrCode || '').trim() || undefined,
+    routeInfo: String(body.routeInfo || '').trim() || undefined,
     amenities: amenitiesList,
     officeAddress: String(body.officeAddress || '').trim() || undefined,
     officePhone: String(body.officePhone || '').trim() || undefined,
@@ -1197,6 +1210,8 @@ const ALL_FACILITY_CATEGORY_MAP = {
   animal_husbandry: { key: 'animal_husbandry', rtdbPath: 'vms/modules/animal_husbandry', driveFolder: 'AnimalHusbandry', label: 'Animal Husbandry' },
   health: { key: 'health', rtdbPath: 'vms/modules/health', driveFolder: 'Health', label: 'Health & Sanitation' },
   infrastructure: { key: 'infrastructure', rtdbPath: 'vms/modules/infrastructure', driveFolder: 'Infrastructure', label: 'Infrastructure' },
+  transportation: { key: 'transportation', rtdbPath: 'vms/modules/transportation', driveFolder: 'Transportation', label: 'Transportation & Connectivity' },
+  banking: { key: 'banking', rtdbPath: 'vms/modules/banking', driveFolder: 'BankingATMs', label: 'Banks & ATMs' },
   other_facilities: { key: 'other_facilities', rtdbPath: 'vms/modules/other_facilities', driveFolder: 'OtherFacilities', label: 'Other Basic & Important Facilities' },
 };
 
@@ -1316,7 +1331,8 @@ export async function saveEmployeeFacilityRecord({ body = {}, files = [], employ
   if (Array.isArray(existing.photos)) {
     const keptUrls = new Set(retainedPhotos.map((p) => p.imageUrl));
     for (const oldPhoto of existing.photos) {
-      if (oldPhoto?.driveFileId && !keptUrls.has(oldPhoto.imageUrl)) {
+      const isSharedSeededPhoto = String(oldPhoto?.photoId || '').startsWith('real_');
+      if (oldPhoto?.driveFileId && !isSharedSeededPhoto && !keptUrls.has(oldPhoto.imageUrl)) {
         await deleteFileFromDrive(oldPhoto.driveFileId).catch(() => null);
       }
     }
@@ -1388,6 +1404,18 @@ export async function saveEmployeeFacilityRecord({ body = {}, files = [], employ
     capacity: String(body.capacity || body.studentStrength || '').trim() || undefined,
     headName: String(body.headName || '').trim() || undefined,
     timings: String(body.timings || '').trim() || undefined,
+    isWithinVillage:
+      body.isWithinVillage === undefined
+        ? existing.isWithinVillage
+        : body.isWithinVillage === true || body.isWithinVillage === 'true',
+    distanceKm:
+      body.isWithinVillage === true || body.isWithinVillage === 'true'
+        ? undefined
+        : String(body.distanceKm || '').trim() || undefined,
+    stationCode: String(body.stationCode || '').trim() || undefined,
+    ifscCode: String(body.ifscCode || '').trim() || undefined,
+    micrCode: String(body.micrCode || '').trim() || undefined,
+    routeInfo: String(body.routeInfo || '').trim() || undefined,
     amenities: amenitiesList,
     officeAddress: String(body.officeAddress || '').trim() || undefined,
     officePhone: String(body.officePhone || '').trim() || undefined,
@@ -1454,7 +1482,8 @@ export async function deleteEmployeeFacilityRecord(categoryKey, recordId, employ
 
   if (Array.isArray(existing.photos)) {
     for (const p of existing.photos) {
-      if (p?.driveFileId) {
+      const isSharedSeededPhoto = String(p?.photoId || '').startsWith('real_');
+      if (p?.driveFileId && !isSharedSeededPhoto) {
         await deleteFileFromDrive(p.driveFileId).catch(() => null);
       }
     }
@@ -1470,7 +1499,9 @@ const FACILITY_MODULE_DEFS = [
   { key: 'horticulture', rtdbPath: 'vms/modules/horticulture', legacySlug: null, label: 'Horticulture' },
   { key: 'animal_husbandry', rtdbPath: 'vms/modules/animal_husbandry', legacySlug: null, label: 'Animal Husbandry' },
   { key: 'health', rtdbPath: 'vms/modules/health', legacySlug: 'health-facility', label: 'Health & Sanitation' },
-  { key: 'infrastructure', rtdbPath: 'vms/modules/infrastructure', legacySlug: 'transportation', label: 'Infrastructure' },
+  { key: 'infrastructure', rtdbPath: 'vms/modules/infrastructure', legacySlug: null, label: 'Infrastructure' },
+  { key: 'transportation', rtdbPath: 'vms/modules/transportation', legacySlug: 'transportation', label: 'Transportation & Connectivity' },
+  { key: 'banking', rtdbPath: 'vms/modules/banking', legacySlug: 'banks-atms', label: 'Banks & ATMs' },
   { key: 'other_facilities', rtdbPath: 'vms/modules/other_facilities', legacySlug: 'sachivalayam', label: 'Other Basic & Important Facilities' },
 ];
 
@@ -1482,7 +1513,9 @@ function classifyFacilityBucket(rawCategory = '') {
   if (/(agri|crop|rythu|soil|fertilizer|seed)/.test(c)) return 'agriculture';
   if (/(animal|veterinary|livestock|cattle|dairy)/.test(c)) return 'animal_husbandry';
   if (/(health|hospital|clinic|phc|sanitation|medical|sub-center)/.test(c)) return 'health';
-  if (/(infra|road|building|hall|transport|light|market|drainage)/.test(c)) return 'infrastructure';
+  if (/(transport|bus|railway|train|airport|auto stand|connectivity)/.test(c)) return 'transportation';
+  if (/(bank|atm|ifsc|credit society|pacs|micro-atm|financial)/.test(c)) return 'banking';
+  if (/(infra|road|building|hall|light|market|drainage)/.test(c)) return 'infrastructure';
   return 'other_facilities';
 }
 
@@ -1515,6 +1548,8 @@ export async function getPublicFacilitiesDirectory({ districtId = '', mandalId =
     animal_husbandry: [],
     health: [],
     infrastructure: [],
+    transportation: [],
+    banking: [],
     other_facilities: [],
   };
 
@@ -1574,7 +1609,17 @@ export async function getPublicFacilitiesDirectory({ districtId = '', mandalId =
           officialUrl: item.officialUrl || '',
           timings: item.timings || '',
           headName: item.headName || '',
+          schoolCode: item.schoolCode || '',
+          medium: item.medium || '',
+          classesOffered: item.classesOffered || '',
+          studentStrength: item.studentStrength || '',
           capacity: item.studentStrength || item.capacity || item.count || '',
+          isWithinVillage: item.isWithinVillage !== false,
+          distanceKm: item.distanceKm || '',
+          stationCode: item.stationCode || '',
+          ifscCode: item.ifscCode || '',
+          micrCode: item.micrCode || '',
+          routeInfo: item.routeInfo || '',
           amenities: Array.isArray(item.amenities) ? item.amenities : [],
           photos: normalizePhotoArray(item.photos, item.photoUrl || item.imageUrl, item.title || item.name),
           updatedAt: item.updatedAt || item.publishedAt || item.createdAt || '',

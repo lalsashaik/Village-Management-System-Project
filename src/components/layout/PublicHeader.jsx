@@ -1,16 +1,14 @@
 import { useState } from 'react';
-import { Menu, X, Compass, Info, ShieldCheck } from 'lucide-react';
+import { Menu, X, Compass, ShieldCheck } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { Button } from '../common/Button';
 import { MainNavigation } from '../navigation/MainNavigation';
 import { LanguageSelector } from '../navigation/LanguageSelector';
 import { MobileNavigation } from './MobileNavigation';
-import { useLanguage } from '../../context/LanguageContext';
 import { appConfig } from '../../config/appConfig';
 
 export function PublicHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { isPreviewNoticeActive } = useLanguage();
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
@@ -66,17 +64,6 @@ export function PublicHeader() {
           )}
         </button>
       </div>
-
-      {/* Multilingual preview indicator when Telugu is toggled */}
-      {isPreviewNoticeActive && (
-        <div className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900">
-          <span className="inline-flex items-center gap-1.5">
-            <Info className="h-3.5 w-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
-            <span className="font-telugu">తెలుగు</span> language support is being prepared and
-            full page translation will be enabled soon.
-          </span>
-        </div>
-      )}
 
       {/* Responsive Mobile Navigation Drawer */}
       <MobileNavigation

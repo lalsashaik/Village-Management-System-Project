@@ -40,7 +40,7 @@
     font-family: var(--font-sans);
     background-color: var(--vms-bg);
     color: var(--vms-text-main);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   /* Ensure Telugu script renders cleanly alongside Latin with Anek Telugu + Noto Sans Telugu */

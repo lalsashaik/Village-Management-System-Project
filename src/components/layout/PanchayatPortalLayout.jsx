@@ -31,15 +31,26 @@ export function PanchayatPortalLayout() {
 
   useEffect(() => {
     setMobileSidebarOpen(false);
-    window.scrollTo({ top: 0, behavior: 'auto' });
+    if (location.hash) return undefined;
+    const resetTop = () => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    resetTop();
+    const raf = window.requestAnimationFrame(resetTop);
+
+    let timer;
     if (prevPathRef.current !== location.pathname) {
       prevPathRef.current = location.pathname;
       setRouteTransitioning(true);
-      const timer = setTimeout(() => setRouteTransitioning(false), 240);
-      return () => clearTimeout(timer);
+      timer = setTimeout(() => setRouteTransitioning(false), 240);
     }
-    return undefined;
-  }, [location.pathname]);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      if (timer) clearTimeout(timer);
+    };
+  }, [location.pathname, location.search, location.hash]);
 
   const { loading, error, isInvalidLocation, data, reload } = usePanchayatPortal(
     districtId,
@@ -85,6 +96,9 @@ export function PanchayatPortalLayout() {
       />
 
       <PanchayatSidebar
+        district={locationContext.district}
+        mandal={locationContext.mandal}
+        panchayat={locationContext.panchayat}
         portalBaseUrl={portalBaseUrl}
         onChangeLocation={handleChangeLocation}
         onSelectUpcomingSection={(title) =>

@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, Info, Menu, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ChevronDown, Menu, RefreshCw, ShieldCheck } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
 import userPlaceholder from '../../assets/images/user-placeholder.png';
 import { LanguageSelector } from '../navigation/LanguageSelector';
-import { useLanguage } from '../../context/LanguageContext';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
@@ -26,7 +25,6 @@ export function PanchayatHeader({
     deputyChiefMinister: null,
   });
   const dropdownRef = useRef(null);
-  const { isPreviewNoticeActive } = useLanguage();
   const { t, isTelugu } = useAutoTranslate();
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,7 +41,7 @@ export function PanchayatHeader({
 
   useEffect(() => {
     setOpenDropdownId(null);
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     const onPointerDown = (e) => {
@@ -146,30 +144,30 @@ export function PanchayatHeader({
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 shadow-sm backdrop-blur-md">
-      {/* Subtle Top Emerald-Gold Accent Ribbon */}
-      <div
-        aria-hidden="true"
-        className="h-1 w-full bg-gradient-to-r from-[#14532D] via-[#F59E0B] to-[#14532D]"
-      />
+    <>
+      {/* Branding Header: Always sticky at top on mobile (< lg); static on lg+ desktop so the menu bar sticks at top */}
+      <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 shadow-2xs backdrop-blur-md lg:static lg:border-b-0">
+        <div
+          aria-hidden="true"
+          className="h-1 w-full bg-gradient-to-r from-[#14532D] via-[#F59E0B] to-[#14532D]"
+        />
 
-      {/* Centered Header Banner */}
-      <div className="bg-white/90">
-        <div className="mx-auto grid max-w-[1440px] grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-3 py-2 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
-          {/* Left: Mobile Sidebar Toggle + Desktop Controls */}
-          <div className="flex items-center justify-start">
-            <button
-              type="button"
-              onClick={() => onOpenSidebar?.()}
-              aria-label="Open navigation sidebar"
-              aria-controls="panchayat-mobile-sidebar"
-              className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#14532D] shadow-2xs transition-colors hover:bg-emerald-50 lg:hidden"
-            >
-              <Menu className="h-5 w-5" aria-hidden="true" />
-            </button>
+        {/* Full-Width Compact Header Banner */}
+        <div className="w-full bg-white/90 px-3 py-1.5 sm:px-5 lg:px-6 lg:py-2">
+          <div className="grid w-full grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2 lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+            {/* Left: Mobile Sidebar Toggle + Full-width Compact Desktop Actions */}
+            <div className="flex items-center justify-start">
+              <button
+                type="button"
+                onClick={() => onOpenSidebar?.()}
+                aria-label="Open navigation sidebar"
+                aria-controls="panchayat-mobile-sidebar"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#14532D] shadow-2xs transition-colors hover:bg-emerald-50 lg:hidden"
+              >
+                <Menu className="h-5 w-5" aria-hidden="true" />
+              </button>
 
-            <div className="hidden flex-col items-start justify-center gap-1.5 lg:flex">
-              <div className="flex items-center gap-1.5">
+              <div className="hidden flex-wrap items-center gap-1.5 lg:flex">
                 <LanguageSelector compact />
                 <button
                   type="button"
@@ -180,101 +178,90 @@ export function PanchayatHeader({
                   <span>{t('Change Location')}</span>
                 </button>
               </div>
-              <Link
-                to="/portal"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#166534]/25 bg-emerald-50/75 px-2.5 py-1 text-[11px] font-semibold text-[#14532D] transition-colors hover:bg-[#166534] hover:text-white whitespace-nowrap"
-              >
-                <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>{t('Employee Portal')}</span>
-              </Link>
             </div>
-          </div>
 
-          {/* Center: AP Logo + Centered Title & Location Stack */}
-          <Link
-            to={resolvedBaseUrl || '/public'}
-            className="inline-flex min-w-0 items-center justify-center gap-2.5 rounded-xl px-1 py-0.5 transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#F59E0B] sm:gap-4 sm:px-2"
-          >
-            <img
-              src={apLogo}
-              alt="Government of Andhra Pradesh Logo"
-              className="h-12 w-12 shrink-0 object-contain sm:h-[4.5rem] sm:w-[4.5rem] lg:h-[5.25rem] lg:w-[5.25rem]"
-            />
-            <div className="min-w-0 text-center leading-tight">
-              <h1 className="font-telugu-display text-2xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-4xl lg:text-[2.35rem]">
-                మన ఊరు
-              </h1>
-              <p className="font-telugu mt-0.5 text-[11px] font-bold text-[#D97706] sm:text-sm">
-                అన్ని సేవలు &bull; ఒకే చోట
-              </p>
-              {locationLine && (
-                <p className="font-telugu mt-0.5 whitespace-normal break-words text-[11px] font-semibold leading-snug text-[#1E293B] sm:text-sm sm:leading-tight">
-                  <span className="sm:hidden">{mobileLocationTe || locationLine}</span>
-                  <span className="hidden sm:inline">{locationLine}</span>
+            {/* Center: AP Logo + Compact Title & Location */}
+            <Link
+              to={resolvedBaseUrl || '/public'}
+              className="inline-flex min-w-0 items-center justify-center gap-2 rounded-xl px-1 transition-opacity hover:opacity-95 focus-visible:outline-2 focus-visible:outline-[#F59E0B] sm:gap-3 sm:px-2"
+            >
+              <img
+                src={apLogo}
+                alt="Government of Andhra Pradesh Logo"
+                className="h-10 w-10 shrink-0 object-contain sm:h-12 sm:w-12 lg:h-14 lg:w-14"
+              />
+              <div className="min-w-0 text-center leading-tight">
+                <h1 className="font-telugu-display text-xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-3xl lg:text-[1.9rem]">
+                  మన ఊరు
+                </h1>
+                <p className="font-telugu mt-0.5 hidden text-xs font-bold text-[#D97706] sm:block sm:text-[13px]">
+                  అన్ని సేవలు &bull; ఒకే చోట
                 </p>
-              )}
-              <p className="mt-0.5 hidden text-[10px] font-bold uppercase tracking-[0.18em] text-[#166534] sm:block sm:text-xs">
-                {t('Government of Andhra Pradesh')}
-              </p>
-            </div>
-          </Link>
-
-          {/* Right: Symmetry Spacer on Mobile + CM & Deputy CM Cards on Desktop */}
-          <div className="flex items-center justify-end gap-2">
-            <span className="h-9 w-9 lg:hidden" aria-hidden="true" />
-
-            {(officials.chiefMinister || officials.deputyChiefMinister) && (
-              <div className="hidden items-stretch justify-end gap-2 lg:flex">
-                {[
-                  officials.chiefMinister && {
-                    ...officials.chiefMinister,
-                    roleText: 'Chief Minister',
-                    ringClass: 'ring-[#F59E0B]/75',
-                  },
-                  officials.deputyChiefMinister && {
-                    ...officials.deputyChiefMinister,
-                    roleText: 'Deputy Chief Minister',
-                    ringClass: 'ring-[#166534]/50',
-                  },
-                ]
-                  .filter(Boolean)
-                  .map((person) => (
-                    <div
-                      key={person.roleText}
-                      className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white/95 px-2.5 py-1.5 shadow-2xs"
-                    >
-                      <img
-                        src={resolvePublicMediaUrl(person.photoUrl) || userPlaceholder}
-                        alt={person.fullName || person.roleText}
-                        onError={(e) => {
-                          e.currentTarget.src = userPlaceholder;
-                        }}
-                        className={`h-11 w-11 shrink-0 rounded-full object-cover ring-2 xl:h-12 xl:w-12 ${person.ringClass}`}
-                      />
-                      <div className="leading-snug">
-                        <p className="max-w-[10rem] whitespace-normal break-words text-[11px] font-bold text-[#1E293B] xl:max-w-[11.5rem] xl:text-xs">
-                          {t(person.fullName)}
-                        </p>
-                        <p className="mt-0.5 whitespace-nowrap text-[9.5px] font-bold uppercase tracking-wide text-[#166534] xl:text-[10px]">
-                          {t(person.roleText)}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
+                {locationLine && (
+                  <p className="font-telugu mt-0.5 whitespace-normal break-words text-[10.5px] font-semibold leading-tight text-[#1E293B] sm:text-xs">
+                    {mobileLocationTe || locationLine}
+                  </p>
+                )}
               </div>
-            )}
+            </Link>
+
+            {/* Right: Mobile Spacer + Compact CM & Deputy CM Chips on Desktop */}
+            <div className="flex items-center justify-end gap-2">
+              <span className="h-9 w-9 lg:hidden" aria-hidden="true" />
+
+              {(officials.chiefMinister || officials.deputyChiefMinister) && (
+                <div className="hidden items-center justify-end gap-2 lg:flex">
+                  {[
+                    officials.chiefMinister && {
+                      ...officials.chiefMinister,
+                      roleText: 'Chief Minister',
+                      ringClass: 'ring-[#F59E0B]/75',
+                    },
+                    officials.deputyChiefMinister && {
+                      ...officials.deputyChiefMinister,
+                      roleText: 'Deputy Chief Minister',
+                      ringClass: 'ring-[#166534]/50',
+                    },
+                  ]
+                    .filter(Boolean)
+                    .map((person) => (
+                      <div
+                        key={person.roleText}
+                        className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white/95 px-2.5 py-1 shadow-2xs"
+                      >
+                        <img
+                          src={resolvePublicMediaUrl(person.photoUrl) || userPlaceholder}
+                          alt={person.fullName || person.roleText}
+                          onError={(e) => {
+                            e.currentTarget.src = userPlaceholder;
+                          }}
+                          className={`h-9 w-9 shrink-0 rounded-full object-cover ring-2 xl:h-10 xl:w-10 ${person.ringClass}`}
+                        />
+                        <div className="leading-tight">
+                          <p className="max-w-[9.5rem] whitespace-normal break-words text-[11px] font-bold text-[#1E293B] xl:max-w-[11rem]">
+                            {t(person.fullName)}
+                          </p>
+                          <p className="mt-0.5 whitespace-nowrap text-[9px] font-bold uppercase tracking-wide text-[#166534]">
+                            {t(person.roleText)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </header>
 
-      {/* Centered Desktop Horizontal Menu Bar (Desktop lg+ only; Mobile uses Left Sidebar Drawer) */}
+      {/* Desktop Sticky Horizontal Menu Bar (Full-Width, Sticks Alone at Top on lg+ screens) */}
       <nav
         aria-label="Village portal navigation"
-        className="hidden bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white lg:block"
+        className="hidden sticky top-0 z-40 border-b border-emerald-950/20 bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white shadow-sm lg:block"
       >
         <div
           ref={dropdownRef}
-          className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-center gap-1 px-4 py-1.5 sm:px-6 lg:px-6"
+          className="flex w-full flex-wrap items-center justify-center gap-1 px-4 py-1.5 lg:px-6"
         >
           {PANCHAYAT_NAV_ITEMS.map((item) => {
             const isActive = activeNavId === item.id;
@@ -358,19 +345,17 @@ export function PanchayatHeader({
               </button>
             );
           })}
+
+          <Link
+            to="/portal"
+            className="ml-1 inline-flex items-center gap-1.5 rounded-lg border border-[#FCD34D]/45 bg-white/10 px-3 py-1.5 text-xs font-bold text-[#FCD34D] transition-colors hover:bg-[#F59E0B] hover:text-[#14532D] whitespace-nowrap"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{t('Employee Portal')}</span>
+          </Link>
         </div>
       </nav>
-
-      {/* Telugu language mode banner */}
-      {isPreviewNoticeActive && (
-        <div className="border-t border-amber-200 bg-amber-50 px-4 py-1 text-center text-[11px] font-semibold text-amber-900">
-          <span className="inline-flex items-center gap-1.5 font-telugu">
-            <Info className="h-3.5 w-3.5 shrink-0 text-[#D97706]" aria-hidden="true" />
-            తెలుగు భాష సక్రియం చేయబడింది — డేటాబేస్ వివరాలు తెలుగులో ప్రదర్శించబడుతున్నాయి.
-          </span>
-        </div>
-      )}
-    </header>
+    </>
   );
 }
 

@@ -16,9 +16,14 @@ export function MainLayout({ children }) {
       }, 60);
       return () => clearTimeout(timer);
     }
-    window.scrollTo({ top: 0, behavior: 'auto' });
-    return undefined;
-  }, [location.pathname, location.hash]);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    const raf = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [location.pathname, location.search, location.hash]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#1E293B]">

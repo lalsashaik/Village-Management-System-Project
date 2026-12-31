@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   AlertCircle,
   ArrowLeft,
@@ -61,34 +64,58 @@ export function StaffProfilesPage() {
     }
   }, [searchParams]);
 
-  const loadStaff = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const payload = await fetchPublicAdministrationDirectory({
-        districtId,
-        mandalId,
-        panchayatId,
-      });
-      setData(payload);
-    } catch (err) {
-      setError(err.message || 'Unable to load staff profiles.');
-    } finally {
-      setLoading(false);
-    }
-  }, [districtId, mandalId, panchayatId]);
+  const loadStaff = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const payload = await fetchPublicAdministrationDirectory({
+          districtId,
+          mandalId,
+          panchayatId,
+        });
+        setData(payload);
+      } catch (err) {
+        if (!silent) setError(err.message || 'Unable to load staff profiles.');
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [districtId, mandalId, panchayatId]
+  );
 
   useEffect(() => {
-    loadStaff();
+    loadStaff({ silent: false });
   }, [loadStaff]);
+
+  useRealtimeSync(
+    () => [
+      ref(database, 'vms/administration'),
+      ref(database, 'panchayat-staff'),
+      ref(database, 'sachivalayam-staff'),
+    ],
+    () => loadStaff({ silent: true }),
+    [districtId, mandalId, panchayatId]
+  );
 
   const selectCategory = (key) => {
     setSelectedCategory(key);
     const next = new URLSearchParams(searchParams);
     if (!key) next.delete('category');
     else next.set('category', key);
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [selectedCategory]);
 
   const panchayatDisplay = t(
     outlet?.panchayat?.panchayatName || data?.location?.panchayatName || panchayatId,
@@ -183,16 +210,17 @@ export function StaffProfilesPage() {
       ) : (
         /* ================= SELECTED STAFF DETAIL VIEW ================= */
         <section className="space-y-5">
-          <div className="flex flex-wrap items-center gap-3 border-b border-emerald-900/10 pb-3">
+          <div className="flex items-center gap-3 border-b border-emerald-900/10 pb-3">
             <button
               type="button"
               onClick={() => selectCategory(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-bold text-[#166534] hover:border-[#166534] cursor-pointer"
+              aria-label={t('Back')}
+              title={t('Back')}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Back to Staff Categories')}</span>
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <h2 className="text-xl font-extrabold text-[#1E293B]">
+            <h2 className="text-lg font-extrabold text-[#1E293B] sm:text-xl">
               {t(activeCategoryMeta?.title || 'Staff')} — {panchayatDisplay}
             </h2>
           </div>

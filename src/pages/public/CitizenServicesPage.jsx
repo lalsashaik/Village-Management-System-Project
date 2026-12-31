@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { equalTo, orderByChild, query, ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   AlertCircle,
   ArrowLeft,
@@ -30,6 +33,7 @@ import {
 import { PageHeader } from '../../components/common/PageHeader';
 import { Loading } from '../../components/common/Loading';
 import { Button } from '../../components/common/Button';
+import { CompactSearchFilterBar } from '../../components/common/CompactSearchFilterBar';
 import { CategoryFilterButton } from '../../components/common/CategoryFilterButton';
 import { PortalContextBanner } from '../../components/services/PortalContextBanner';
 import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
@@ -404,8 +408,17 @@ export function CitizenServicesPage() {
     } else {
       next.set('tab', tabId);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [activeTab]);
 
   // Dynamic Firebase catalogs (Certificates + Public Services + Departments)
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -519,31 +532,45 @@ export function CitizenServicesPage() {
 
   useAdBilingualTranslation(adForm, setAdForm, adDirtyTe);
 
-  const loadAllCatalogs = useCallback(async () => {
-    setCatalogLoading(true);
-    try {
-      const [certRes, svcRes, deptRes] = await Promise.all([
-        fetchPublicCertificateCatalog().catch(() => ({ types: [], services: [] })),
-        getPublicServices(ctx.panchayat?.panchayatId || null).catch(() => ({ items: [] })),
-        getPublicDepartments().catch(() => ({ items: [] })),
-      ]);
+  const loadAllCatalogs = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setCatalogLoading(true);
+      try {
+        const [certRes, svcRes, deptRes] = await Promise.all([
+          fetchPublicCertificateCatalog().catch(() => ({ types: [], services: [] })),
+          getPublicServices(ctx.panchayat?.panchayatId || null).catch(() => ({ items: [] })),
+          getPublicDepartments().catch(() => ({ items: [] })),
+        ]);
 
-      const cTypes = certRes.types || [];
-      const pServices = svcRes.items?.length > 0 ? svcRes.items : certRes.services || [];
-      setCertTypes(cTypes);
-      setPublicServices(pServices);
-      setFirebaseDepartments(deptRes.items || []);
-    } finally {
-      setCatalogLoading(false);
-    }
-  }, [ctx.panchayat?.panchayatId]);
+        const cTypes = certRes.types || [];
+        const pServices = svcRes.items?.length > 0 ? svcRes.items : certRes.services || [];
+        setCertTypes(cTypes);
+        setPublicServices(pServices);
+        setFirebaseDepartments(deptRes.items || []);
+      } finally {
+        if (!silent) setCatalogLoading(false);
+      }
+    },
+    [ctx.panchayat?.panchayatId]
+  );
 
   useEffect(() => {
-    loadAllCatalogs();
+    loadAllCatalogs({ silent: false });
     getDistricts()
       .then((res) => setDistricts(res.items || []))
       .catch(() => setDistricts([]));
   }, [loadAllCatalogs]);
+
+  useRealtimeSync(
+    () => [
+      query(ref(database, 'publicServices'), orderByChild('visibility'), equalTo('public')),
+      query(ref(database, 'departments'), orderByChild('visibility'), equalTo('public')),
+      ref(database, 'certificateManagement/certificateTypes'),
+      ref(database, 'certificateManagement/certificateSettings'),
+    ],
+    () => loadAllCatalogs({ silent: true }),
+    [ctx.panchayat?.panchayatId]
+  );
 
   useEffect(() => {
     if (ctx.district?.districtId && ctx.mandal?.mandalId && ctx.panchayat?.panchayatId) {
@@ -982,16 +1009,17 @@ export function CitizenServicesPage() {
               })}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-3 border-b border-emerald-900/10 pb-3">
+            <div className="flex items-center gap-3 border-b border-emerald-900/10 pb-3">
               <button
                 type="button"
                 onClick={() => selectServiceTab(null)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-bold text-[#166534] hover:border-[#166534] cursor-pointer"
+                aria-label="Back"
+                title="Back"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Back to Services</span>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </button>
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
+              <h2 className="text-lg font-extrabold text-[#1E293B] sm:text-xl">
                 {SERVICE_TABS.find((t) => t.id === activeTab)?.label}
               </h2>
             </div>
@@ -1016,16 +1044,11 @@ export function CitizenServicesPage() {
                       <h2 className="text-lg font-extrabold text-[#1E293B]">
                         Available Certificates &amp; Citizen Services ({unifiedCatalogItems.length})
                       </h2>
-                      <div className="relative w-full sm:w-72">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
-                        <input
-                          type="text"
-                          value={catalogSearch}
-                          onChange={(e) => setCatalogSearch(e.target.value)}
-                          placeholder="Search certificates or services..."
-                          className="w-full rounded-xl border border-[#CBD5E1] bg-white py-2 pl-9 pr-3 text-xs focus:border-[#166534] focus:outline-none"
-                        />
-                      </div>
+                      <CompactSearchFilterBar
+                        searchTerm={catalogSearch}
+                        onSearchChange={setCatalogSearch}
+                        searchPlaceholder="Search certificates or services..."
+                      />
                     </div>
 
                     {catalogLoading ? (
@@ -1173,7 +1196,19 @@ export function CitizenServicesPage() {
                     </div>
                   ) : (
                     <form onSubmit={handleRaiseServiceRequest} className="space-y-5">
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+                      <div className="flex flex-wrap items-center gap-3 border-b border-[#E2E8F0] pb-3">
+                        <button
+                          type="button"
+                          aria-label="Back"
+                          title="Back"
+                          onClick={() => {
+                            setSrFormOpen(false);
+                            setSrError(null);
+                          }}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
+                        >
+                          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        </button>
                         <div>
                           <h3 className="text-lg font-extrabold text-[#1E293B]">
                             Citizen Service Request Form
@@ -1182,18 +1217,6 @@ export function CitizenServicesPage() {
                             Fields marked with * are compulsory (Aadhaar Number, Father / Husband / Guardian Name, Mobile Number, and Email ID).
                           </p>
                         </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          leftIcon={ArrowLeft}
-                          onClick={() => {
-                            setSrFormOpen(false);
-                            setSrError(null);
-                          }}
-                        >
-                          Back to Services
-                        </Button>
                       </div>
 
                       {srError && (
@@ -2248,22 +2271,18 @@ export function CitizenServicesPage() {
           {/* ================= 7. DEPARTMENTAL SERVICES (CARDS OF OTHER DEPT SITES & SERVICES) ================= */}
           {activeTab === 'departmental' && (
             <div className="space-y-6">
-              <div className="flex flex-col gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
-                  <input
-                    type="text"
-                    value={deptSearch}
-                    onChange={(e) => setDeptSearch(e.target.value)}
-                    placeholder="Search departments or services..."
-                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2 pl-9 pr-3 text-xs focus:border-[#166534] focus:bg-white focus:outline-none"
-                  />
-                </div>
-                <CategoryFilterButton
-                  label="Filter"
-                  options={deptCategories}
-                  selectedValue={deptCategory}
-                  onChange={setDeptCategory}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3 shadow-2xs">
+                <p className="text-xs font-semibold text-[#64748B]">
+                  Showing <span className="font-bold text-[#166534]">{combinedDepartments.length}</span> departments
+                </p>
+                <CompactSearchFilterBar
+                  searchTerm={deptSearch}
+                  onSearchChange={setDeptSearch}
+                  searchPlaceholder="Search departments or services..."
+                  filterOptions={deptCategories}
+                  selectedFilter={deptCategory}
+                  onFilterChange={setDeptCategory}
+                  filterLabel="Filter"
                 />
               </div>
 

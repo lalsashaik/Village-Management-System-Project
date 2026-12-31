@@ -11,6 +11,7 @@ export function CategoryFilterButton({
   onChange,
   translate = (v) => v,
   align = 'right',
+  iconOnly = false,
 }) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef(null);
@@ -49,25 +50,39 @@ export function CategoryFilterButton({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+        aria-label={translate(label)}
+        title={isFiltered ? `${translate(label)}: ${translate(activeOption?.label || selectedValue)}` : translate(label)}
+        className={`relative inline-flex items-center justify-center gap-2 rounded-xl border transition-colors whitespace-nowrap cursor-pointer ${
+          iconOnly ? 'h-9 w-9 p-0' : 'px-3.5 py-2 text-xs font-bold'
+        } ${
           isFiltered
             ? 'border-[#166534] bg-emerald-50 text-[#166534]'
-            : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#1E293B] hover:border-[#166534]/50 hover:bg-white'
+            : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#1E293B] hover:border-[#166534]/50 hover:bg-white'
         }`}
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#166534]" aria-hidden="true" />
-        <span>{translate(label)}</span>
-        {isFiltered && (
-          <span className="max-w-[10rem] truncate rounded-full bg-[#166534] px-2 py-0.5 text-[10px] font-bold text-white">
-            {translate(activeOption?.label || selectedValue)}
-          </span>
+        <SlidersHorizontal className="h-4 w-4 shrink-0 text-[#166534]" aria-hidden="true" />
+        {!iconOnly && (
+          <>
+            <span>{translate(label)}</span>
+            {isFiltered && (
+              <span className="max-w-[10rem] truncate rounded-full bg-[#166534] px-2 py-0.5 text-[10px] font-bold text-white">
+                {translate(activeOption?.label || selectedValue)}
+              </span>
+            )}
+            <ChevronDown
+              className={`h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${
+                open ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
+          </>
         )}
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${
-            open ? 'rotate-180' : ''
-          }`}
-          aria-hidden="true"
-        />
+        {iconOnly && isFiltered && (
+          <span
+            aria-hidden="true"
+            className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-[#F59E0B] ring-2 ring-white"
+          />
+        )}
       </button>
 
       {open && (

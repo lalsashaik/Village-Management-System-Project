@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
+import { ref } from 'firebase/database';
+import { database } from '../../config/firebase';
+import { useRealtimeSync } from '../../hooks/useRealtimeSync';
 import {
   AlertCircle,
   ArrowLeft,
@@ -225,26 +228,41 @@ export function AdministrationPublicPage() {
     setSelectedCard(normalizeSectionKey(searchParams.get('section')));
   }, [searchParams]);
 
-  const loadDirectory = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const payload = await fetchPublicAdministrationDirectory({
-        districtId,
-        mandalId,
-        panchayatId,
-      });
-      setData(payload);
-    } catch (err) {
-      setError(err.message || 'Unable to load administration directory.');
-    } finally {
-      setLoading(false);
-    }
-  }, [districtId, mandalId, panchayatId]);
+  const loadDirectory = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) {
+        setLoading(true);
+        setError('');
+      }
+      try {
+        const payload = await fetchPublicAdministrationDirectory({
+          districtId,
+          mandalId,
+          panchayatId,
+        });
+        setData(payload);
+      } catch (err) {
+        if (!silent) setError(err.message || 'Unable to load administration directory.');
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [districtId, mandalId, panchayatId]
+  );
 
   useEffect(() => {
-    loadDirectory();
+    loadDirectory({ silent: false });
   }, [loadDirectory]);
+
+  useRealtimeSync(
+    () => [
+      ref(database, 'vms/administration'),
+      ref(database, 'admin-data/cheif-roles'),
+      ref(database, 'admin-data/history'),
+    ],
+    () => loadDirectory({ silent: true }),
+    [districtId, mandalId, panchayatId]
+  );
 
   const openCard = (key) => {
     const normalized = normalizeSectionKey(key);
@@ -252,8 +270,17 @@ export function AdministrationPublicPage() {
     const next = new URLSearchParams(searchParams);
     if (!normalized) next.delete('section');
     else next.set('section', normalized);
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
   };
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [selectedCard]);
 
   const districtDisplay = t(
     outlet?.district?.districtName || data?.location?.districtName || districtId,
@@ -420,24 +447,35 @@ export function AdministrationPublicPage() {
       ) : (
         /* ==================== SELECTED CARD DETAIL VIEW ==================== */
         <div className="space-y-5">
-          {/* Clean Back Button Only (no quick-navigate pills strip) */}
-          <div className="flex items-center border-b border-emerald-900/10 pb-3">
-            <button
-              type="button"
-              onClick={() => openCard(null)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-bold text-[#166534] hover:border-[#166534] cursor-pointer"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{t('Back to Administration Cards')}</span>
-            </button>
+          {/* Clean Back Arrow left of title */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-900/10 pb-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => openCard(null)}
+                aria-label={t('Back')}
+                title={t('Back')}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <h2 className="truncate text-lg font-extrabold text-[#1E293B] sm:text-xl">
+                {selectedCard === 'district' && districtDisplay
+                  ? `${t('District Level Administration')} — ${districtDisplay}`
+                  : selectedCard === 'mandal' && mandalDisplay
+                    ? `${t('Mandal Level Administration')} — ${mandalDisplay}`
+                    : selectedCard === 'village' && panchayatDisplay
+                      ? `${t('Village Level Administration')} — ${panchayatDisplay}`
+                      : selectedCard === 'village-sarpanchs' && panchayatDisplay
+                        ? `${t('List of Village Sarpanchs')} — ${panchayatDisplay}`
+                        : t(ADMIN_CARDS.find((c) => c.key === selectedCard)?.title || 'Administration')}
+              </h2>
+            </div>
           </div>
 
           {/* 1. HIGHER ADMINISTRATION (CURRENT - WITH PHOTOS) */}
           {selectedCard === 'higher' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {t('Higher Administration')}
-              </h2>
               {higherOfficials.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/90 p-8 text-center text-sm text-[#64748B]">
                   {t('Higher Administration records have not been published yet.')}
@@ -455,11 +493,6 @@ export function AdministrationPublicPage() {
           {/* 2. DISTRICT LEVEL ADMINISTRATION (CURRENT - WITH PHOTOS) */}
           {selectedCard === 'district' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {districtDisplay
-                  ? `${t('District Level Administration')} — ${districtDisplay}`
-                  : t('District Level Administration')}
-              </h2>
               {!districtId ? (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/90 p-8 text-center text-sm text-[#64748B]">
                   {t('Please select a District and Village to view District Level Administration.')}
@@ -481,11 +514,6 @@ export function AdministrationPublicPage() {
           {/* 3. MANDAL LEVEL ADMINISTRATION (CURRENT - WITH PHOTOS) */}
           {selectedCard === 'mandal' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {mandalDisplay
-                  ? `${t('Mandal Level Administration')} — ${mandalDisplay}`
-                  : t('Mandal Level Administration')}
-              </h2>
               {!mandalId ? (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/90 p-8 text-center text-sm text-[#64748B]">
                   {t('Please select a Mandal and Village to view Mandal Level Administration.')}
@@ -507,12 +535,6 @@ export function AdministrationPublicPage() {
           {/* 4. VILLAGE LEVEL ADMINISTRATION (GOVERNING BODY & WARDS ONLY - NO STAFF) */}
           {selectedCard === 'village' && (
             <section className="space-y-6">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {panchayatDisplay
-                  ? `${t('Village Level Administration')} — ${panchayatDisplay}`
-                  : t('Village Level Administration')}
-              </h2>
-
               {!hasLocationScope ? (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/90 p-8 text-center text-sm text-[#64748B]">
                   {t('Please select a Gram Panchayat to view Village Level Administration.')}
@@ -568,9 +590,6 @@ export function AdministrationPublicPage() {
           {/* 5. LIST OF CHIEF MINISTERS (HISTORICAL LIST - NO PHOTOS) */}
           {selectedCard === 'chief-ministers' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {t('List of Chief Ministers of Andhra Pradesh')}
-              </h2>
               <HistoricalTenureTable
                 rows={chiefMinistersList}
                 primaryColLabel="Chief Minister Name"
@@ -586,9 +605,6 @@ export function AdministrationPublicPage() {
           {/* 6. LIST OF PANCHAYAT RAJ MINISTERS (HISTORICAL LIST - NO PHOTOS) */}
           {selectedCard === 'panchayat-raj-ministers' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {t('List of Panchayat Raj Ministers')}
-              </h2>
               <HistoricalTenureTable
                 rows={prMinistersList}
                 primaryColLabel="Minister Name"
@@ -603,11 +619,6 @@ export function AdministrationPublicPage() {
           {/* 7. LIST OF VILLAGE SARPANCHS (HISTORICAL LIST - NO PHOTOS) */}
           {selectedCard === 'village-sarpanchs' && (
             <section className="space-y-4">
-              <h2 className="text-xl font-extrabold text-[#1E293B]">
-                {panchayatDisplay
-                  ? `${t('List of Village Sarpanchs')} — ${panchayatDisplay}`
-                  : t('List of Village Sarpanchs')}
-              </h2>
               {!hasLocationScope ? (
                 <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-white/90 p-8 text-center text-sm text-[#64748B]">
                   {t('Please select a Village / Gram Panchayat to view its List of Village Sarpanchs.')}

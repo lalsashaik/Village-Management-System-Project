@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -38,9 +38,11 @@ export function EmployeeLoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [loginPhase, setLoginPhase] = useState(null);
   const [forgotModalOpen, setForgotModalOpen] = useState(false);
   const [error, setError] = useState(null);
   const [infoMsg, setInfoMsg] = useState(null);
+  const activeLoginActionRef = useRef(null);
 
   const [officials, setOfficials] = useState({
     chiefMinister: null,
@@ -49,9 +51,31 @@ export function EmployeeLoginPage() {
 
   useEffect(() => {
     if (!loading && authUser && employee?.roleDef) {
+      if (activeLoginActionRef.current) {
+        endAction(activeLoginActionRef.current);
+        activeLoginActionRef.current = null;
+      }
       navigate('/portal/dashboard', { replace: true });
     }
-  }, [loading, authUser, employee, navigate]);
+  }, [loading, authUser, employee, navigate, endAction]);
+
+  useEffect(() => {
+    if (profileError && activeLoginActionRef.current) {
+      endAction(activeLoginActionRef.current);
+      activeLoginActionRef.current = null;
+      setLoginPhase(null);
+      setSubmitting(false);
+    }
+  }, [profileError, endAction]);
+
+  useEffect(() => {
+    return () => {
+      if (activeLoginActionRef.current) {
+        endAction(activeLoginActionRef.current);
+        activeLoginActionRef.current = null;
+      }
+    };
+  }, [endAction]);
 
   useEffect(() => {
     let active = true;
@@ -75,11 +99,29 @@ export function EmployeeLoginPage() {
     }
 
     setSubmitting(true);
-    const actId = beginAction('Signing into Employee Portal...');
+    setLoginPhase('verifying');
+    const waitId = beginAction('Please wait...');
+    activeLoginActionRef.current = waitId;
     try {
       await signIn(identifier, password);
-      showSuccess('Signed In!', 'Welcome to the Mana Ooru Employee Portal.');
+      endAction(waitId);
+      setLoginPhase('signing_in');
+      const signingInId = beginAction('Signing in...');
+      activeLoginActionRef.current = signingInId;
+      // Ensure loader cannot remain stuck if auth state is delayed or blocked
+      setTimeout(() => {
+        if (activeLoginActionRef.current === signingInId) {
+          endAction(signingInId);
+          activeLoginActionRef.current = null;
+        }
+      }, 4500);
     } catch (err) {
+      endAction(waitId);
+      if (activeLoginActionRef.current === waitId) {
+        activeLoginActionRef.current = null;
+      }
+      setLoginPhase(null);
+      setSubmitting(false);
       const msg = String(err?.code || err?.message || '');
       if (msg.includes('invalid-credential') || msg.includes('wrong-password')) {
         setError('Invalid credentials. Please verify your User ID/Email and password.');
@@ -88,9 +130,6 @@ export function EmployeeLoginPage() {
       } else {
         setError(err?.message || 'Unable to sign in with Firebase Authentication.');
       }
-    } finally {
-      endAction(actId);
-      setSubmitting(false);
     }
   };
 
@@ -411,7 +450,13 @@ export function EmployeeLoginPage() {
               disabled={submitting}
               className="group flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B4EA2] via-[#0E59B5] to-[#083D80] px-5 py-3.5 text-sm font-bold text-white shadow-lg shadow-sky-900/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-sky-900/30 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <span>{submitting ? 'Signing In...' : 'Login'}</span>
+              <span>
+                {loginPhase === 'signing_in'
+                  ? 'Signing in...'
+                  : submitting
+                    ? 'Please wait...'
+                    : 'Login'}
+              </span>
               <ArrowRight
                 className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
                 aria-hidden="true"

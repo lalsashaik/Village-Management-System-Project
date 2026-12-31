@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { ScrollToTopButton } from '../../components/common/ScrollToTopButton';
 import { Loading } from '../../components/common/Loading';
+import { applyScrollPosition } from '../../utils/scrollHistory';
 import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
 import {
   deleteDriveFile,
@@ -58,11 +59,20 @@ export const EMPLOYEE_TAB_TO_ROUTE = {
 };
 
 export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
-  const { authUser, employee, loading: authLoading, profileError, signOut, reloadProfile } =
-    useEmployeeAuth();
+  const {
+    authUser,
+    employee,
+    loading: authLoading,
+    profileError,
+    serverOnline,
+    signOut,
+    reloadProfile,
+  } = useEmployeeAuth();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
   const mainScrollRef = useRef(null);
+  const viewScrollMapRef = useRef(new Map());
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [activeSubCard, setActiveSubCard] = useState(null);
@@ -163,26 +173,26 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   useEffect(() => {
     const viewKey = `${activeTab}::${activeSubCard?.key || ''}::${activeLeafCard?.key || ''}`;
     if (prevViewKeyRef.current !== viewKey) {
+      if (mainScrollRef.current && prevViewKeyRef.current) {
+        viewScrollMapRef.current.set(prevViewKeyRef.current, mainScrollRef.current.scrollTop || 0);
+      }
       prevViewKeyRef.current = viewKey;
       setSectionTransitioning(true);
-      const resetScroll = () => {
-        if (mainScrollRef.current) {
-          mainScrollRef.current.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-        }
-        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-        document.documentElement.scrollTop = 0;
-        document.body.scrollTop = 0;
-      };
-      resetScroll();
-      const raf = window.requestAnimationFrame(resetScroll);
-      const timer = setTimeout(() => setSectionTransitioning(false), 230);
+      const targetTop = navigationType === 'POP' ? viewScrollMapRef.current.get(viewKey) || 0 : 0;
+      const syncScroll = () => applyScrollPosition(targetTop, mainScrollRef.current);
+      syncScroll();
+      const raf = window.requestAnimationFrame(syncScroll);
+      const timer = setTimeout(() => {
+        setSectionTransitioning(false);
+        applyScrollPosition(targetTop, mainScrollRef.current);
+      }, 240);
       return () => {
         window.cancelAnimationFrame(raf);
         clearTimeout(timer);
       };
     }
     return undefined;
-  }, [activeTab, activeSubCard?.key, activeLeafCard?.key]);
+  }, [activeTab, activeSubCard?.key, activeLeafCard?.key, navigationType]);
 
   // Surface OAuth callback status message from URL params
   useEffect(() => {
@@ -234,16 +244,20 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   }, [filters]);
 
   useEffect(() => {
-    if (employee?.roleDef) {
+    if (employee?.roleDef && serverOnline) {
       loadDriveStatus();
+    } else if (!serverOnline) {
+      setStatusLoading(false);
     }
-  }, [employee?.roleDef, loadDriveStatus]);
+  }, [employee?.roleDef, serverOnline, loadDriveStatus]);
 
   useEffect(() => {
-    if (employee?.roleDef) {
+    if (employee?.roleDef && serverOnline) {
       loadFiles();
+    } else if (!serverOnline) {
+      setFilesLoading(false);
     }
-  }, [employee?.roleDef, loadFiles]);
+  }, [employee?.roleDef, serverOnline, loadFiles]);
 
   const handleConnectOAuth = async () => {
     setConnectingOAuth(true);

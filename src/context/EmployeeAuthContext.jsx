@@ -10,6 +10,7 @@ import {
 import { ref, get } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchEmployeeProfileFromServer } from '../services/driveApiService';
+import { getRoleDefinition } from '../../server/config/roles';
 
 const IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour inactivity auto-logout
 const LAST_ACTIVE_STORAGE_KEY = 'vms_emp_last_active_at';
@@ -71,22 +72,37 @@ export function EmployeeAuthProvider({ children }) {
       setEmployee(me);
       setServerOnline(true);
     } catch (err) {
-      // Distinguish between offline backend API vs Firebase authorization error
+      // Distinguish between offline/static hosting vs Firebase authorization error
       if (err?.isNetworkError) {
         setServerOnline(false);
         try {
           const snap = await get(ref(database, `employees/${user.uid}`));
           if (snap.exists()) {
-            setEmployee({ uid: user.uid, email: user.email, ...snap.val(), roleDef: null });
+            const raw = snap.val();
+            const roleDef = getRoleDefinition(raw.role);
+            if (String(raw.status || 'active').toLowerCase() !== 'active') {
+              setEmployee(null);
+              setProfileError('Your employee account is inactive. Contact your administrator.');
+            } else if (!roleDef) {
+              setEmployee(null);
+              setProfileError('Unable to verify your assigned Employee role.');
+            } else {
+              setEmployee({
+                uid: user.uid,
+                email: user.email,
+                ...raw,
+                roleDef,
+              });
+              setProfileError(null);
+            }
           } else {
             setEmployee(null);
+            setProfileError('Employee profile not found in Firebase RTDB.');
           }
         } catch {
           setEmployee(null);
+          setProfileError('Unable to verify your Employee profile from Firebase.');
         }
-        setProfileError(
-          'Google Drive backend server is unreachable on /api. Start it with `npm run server` to upload or manage Drive files.'
-        );
       } else {
         setServerOnline(true);
         setEmployee(null);
@@ -186,17 +202,38 @@ export function EmployeeAuthProvider({ children }) {
     if (clean.includes('@')) {
       return clean.toLowerCase();
     }
+
     const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-    const res = await fetch(`${apiBase}/api/auth/resolve-identifier`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: clean }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.email) {
-      throw new Error(data.error || 'Unable to find active employee for this User ID.');
+    let apiRespondedJson = false;
+    try {
+      const res = await fetch(`${apiBase}/api/auth/resolve-identifier`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: clean }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        apiRespondedJson = true;
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.email) {
+          throw new Error(data.error || 'Unable to find active employee for this User ID.');
+        }
+        return data.email;
+      }
+    } catch (err) {
+      if (apiRespondedJson) throw err;
     }
-    return data.email;
+
+    // Fallback for static Firebase Hosting when Express API (/api) is not mounted
+    const snap = await get(ref(database, `employeeNumbers/${clean}`));
+    if (!snap.exists() || !snap.val()?.email) {
+      throw new Error(`No active employee found for User ID "${clean}".`);
+    }
+    const entry = snap.val();
+    if (String(entry.status || 'active').toLowerCase() !== 'active') {
+      throw new Error('This employee account is inactive. Contact your administrator.');
+    }
+    return String(entry.email).trim().toLowerCase();
   }, []);
 
   const signIn = useCallback(

@@ -258,7 +258,9 @@ export function FeedbackProvider({ children }) {
 
       const isApiCall = urlString.includes('/api/');
       const isSilentTranslate = urlString.includes('/api/public/translate');
-      const shouldTrack = isApiCall && !isSilentTranslate && MUTATING_METHODS.has(method);
+      const isSilentAuthLookup = urlString.includes('/api/auth/resolve-identifier');
+      const shouldTrack =
+        isApiCall && !isSilentTranslate && !isSilentAuthLookup && MUTATING_METHODS.has(method);
 
       if (!shouldTrack) {
         return nativeFetch(input, init);

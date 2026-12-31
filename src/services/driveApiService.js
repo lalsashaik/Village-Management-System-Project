@@ -35,9 +35,14 @@ async function requestJson(path, options = {}) {
   }
 
   const contentType = response.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await response.json() : null;
+  if (!contentType.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
 
-  if (!response.ok) {
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) {
     const err = new Error(data?.error || `Request failed with HTTP ${response.status}`);
     err.status = response.status;
     throw err;

@@ -303,7 +303,10 @@
     "employeeNumbers": {
       ".read": "auth != null && auth.token.admin === true",
       ".write": "auth != null && auth.token.admin === true",
-      ".indexOn": ["uid", "officeStatus", "districtId", "mandalId", "villageId"]
+      ".indexOn": ["uid", "officeStatus", "districtId", "mandalId", "villageId"],
+      "$employeeId": {
+        ".read": true
+      }
     },
 
     "systemConfig": {

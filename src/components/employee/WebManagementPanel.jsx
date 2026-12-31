@@ -1292,7 +1292,7 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
                     type="text"
                     value={facForm.category}
                     onChange={(e) => setFacForm((f) => ({ ...f, category: e.target.value }))}
-                    placeholder="Category (Education, Water, Health, Infrastructure)"
+                    placeholder="Category (Education, Water Resources, Banks & ATMs, Transportation, Health, Infrastructure)"
                     className="w-full rounded-xl border border-[#CBD5E1] px-3 py-2 text-sm"
                   />
                   <textarea

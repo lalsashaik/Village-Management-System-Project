@@ -110,12 +110,35 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
     }
   }, [authLoading, authUser, employee, navigate]);
 
-  // Keep activeTab synchronized with route `initialTab` and enforce allowedModules
+  // Keep activeTab synchronized with route `initialTab` and restore sub-hub card from URL query for Browser/Mobile Back
   useEffect(() => {
     setActiveTab(initialTab);
-    setActiveSubCard(null);
-    setActiveLeafCard(null);
   }, [initialTab]);
+
+  useEffect(() => {
+    const resolvedTab = ['announcements_news', 'announcements', 'news'].includes(activeTab)
+      ? 'notifications'
+      : activeTab === 'certificates'
+        ? 'services'
+        : activeTab;
+    const hub = getSectionHubConfig(resolvedTab, employee);
+    if (!hub) {
+      setActiveSubCard(null);
+      setActiveLeafCard(null);
+      return;
+    }
+    const secKey = searchParams.get('section');
+    const foundSub = secKey ? hub.cards.find((c) => c.key === secKey) || null : null;
+    setActiveSubCard(foundSub);
+
+    const leafKey = searchParams.get('item');
+    if (foundSub?.subHubKey && leafKey) {
+      const nested = getSectionHubConfig(foundSub.subHubKey, employee);
+      setActiveLeafCard(nested?.cards.find((c) => c.key === leafKey) || null);
+    } else {
+      setActiveLeafCard(null);
+    }
+  }, [activeTab, searchParams, employee]);
 
   useEffect(() => {
     const allowed = employee?.roleDef?.allowedModules;
@@ -142,11 +165,21 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
     if (prevViewKeyRef.current !== viewKey) {
       prevViewKeyRef.current = viewKey;
       setSectionTransitioning(true);
-      if (mainScrollRef.current) {
-        mainScrollRef.current.scrollTo({ top: 0, behavior: 'auto' });
-      }
+      const resetScroll = () => {
+        if (mainScrollRef.current) {
+          mainScrollRef.current.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        }
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      };
+      resetScroll();
+      const raf = window.requestAnimationFrame(resetScroll);
       const timer = setTimeout(() => setSectionTransitioning(false), 230);
-      return () => clearTimeout(timer);
+      return () => {
+        window.cancelAnimationFrame(raf);
+        clearTimeout(timer);
+      };
     }
     return undefined;
   }, [activeTab, activeSubCard?.key, activeLeafCard?.key]);
@@ -387,6 +420,10 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                         icon={hubConfig.icon}
                         cards={hubConfig.cards}
                         onSelectCard={(card) => {
+                          const next = new URLSearchParams(searchParams);
+                          next.set('section', card.key);
+                          next.delete('item');
+                          setSearchParams(next);
                           setActiveSubCard(card);
                           setActiveLeafCard(null);
                         }}
@@ -404,6 +441,10 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                             sectionTitle={hubConfig?.title || 'Services'}
                             activeCardTitle={activeSubCard.title}
                             onBack={() => {
+                              const next = new URLSearchParams(searchParams);
+                              next.delete('section');
+                              next.delete('item');
+                              setSearchParams(next);
                               setActiveSubCard(null);
                               setActiveLeafCard(null);
                             }}
@@ -413,7 +454,13 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                             subtitle={nestedHub.subtitle}
                             icon={nestedHub.icon}
                             cards={nestedHub.cards}
-                            onSelectCard={(leafCard) => setActiveLeafCard(leafCard)}
+                            onSelectCard={(leafCard) => {
+                              const next = new URLSearchParams(searchParams);
+                              next.set('section', activeSubCard.key);
+                              next.set('item', leafCard.key);
+                              setSearchParams(next);
+                              setActiveLeafCard(leafCard);
+                            }}
                           />
                         </div>
                       );
@@ -428,13 +475,22 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                     <SubMenuBackBar
                       sectionTitle={activeNestedHub.title}
                       activeCardTitle={activeLeafCard.title}
-                      onBack={() => setActiveLeafCard(null)}
+                      onBack={() => {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete('item');
+                        setSearchParams(next);
+                        setActiveLeafCard(null);
+                      }}
                     />
                   ) : hubConfig ? (
                     <SubMenuBackBar
                       sectionTitle={hubConfig.title}
                       activeCardTitle={activeSubCard?.title}
                       onBack={() => {
+                        const next = new URLSearchParams(searchParams);
+                        next.delete('section');
+                        next.delete('item');
+                        setSearchParams(next);
                         setActiveSubCard(null);
                         setActiveLeafCard(null);
                       }}

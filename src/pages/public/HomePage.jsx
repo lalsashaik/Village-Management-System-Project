@@ -66,21 +66,13 @@ export function HomePage() {
         <div className="mx-auto w-full max-w-4xl space-y-5 sm:space-y-6">
           {/* Site Identity: మన ఊరు | Government of Andhra Pradesh */}
           <header className="text-center vms-animate-fade-up">
-            <div className="relative mx-auto flex h-16 w-16 items-center justify-center sm:h-20 sm:w-20">
-              <span
-                aria-hidden="true"
-                className="absolute inset-0 rounded-full bg-[#F59E0B]/20 vms-animate-halo"
-              />
-              <div className="relative flex h-14 w-14 items-center justify-center rounded-full border border-white/90 bg-white p-1.5 shadow-lg sm:h-18 sm:w-18">
-                <img
-                  src={apLogo}
-                  alt="Government of Andhra Pradesh Logo"
-                  className="h-full w-full object-contain"
-                />
-              </div>
-            </div>
+            <img
+              src={apLogo}
+              alt="Government of Andhra Pradesh Logo"
+              className="mx-auto h-24 w-24 object-contain drop-shadow-[0_6px_18px_rgba(20,83,45,0.16)] transition-transform duration-300 hover:scale-[1.03] sm:h-32 sm:w-32 lg:h-36 lg:w-36"
+            />
 
-            <h1 className="font-telugu-display mt-3 text-4xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-5xl lg:text-[3.5rem]">
+            <h1 className="font-telugu-display mt-2 text-4xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-5xl lg:text-[3.5rem]">
               మన ఊరు
             </h1>
 

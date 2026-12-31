@@ -1,6 +1,13 @@
 import { ref, get, query, orderByChild, equalTo } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
+import {
+  deleteEmployeeEditorialRtdb,
+  fetchEmployeeEditorialRecordsRtdb,
+  runWithRtdbFallback,
+  saveEmployeeEditorialRtdb,
+  transitionEditorialRecordRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -54,16 +61,29 @@ async function getBearerToken() {
 
 async function authJsonRequest(path, options = {}) {
   const token = await getBearerToken();
-  const res = await fetch(apiUrl(path), {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(options.body && !(options.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...(options.headers || {}),
-    },
-  });
+  let res;
+  try {
+    res = await fetch(apiUrl(path), {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body && !(options.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (netErr) {
+    const err = new Error(netErr?.message || 'API server unreachable.');
+    err.isNetworkError = true;
+    throw err;
+  }
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -182,31 +202,46 @@ export async function fetchPublicNewsEvents({ districtId, mandalId, panchayatId 
 // ============================================================================
 
 export async function fetchEmployeeEditorialRecords(moduleType, filters = {}) {
-  const params = new URLSearchParams({ moduleType });
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v && v !== 'All') params.set(k, v);
-  });
-  const data = await authJsonRequest(`/content/records?${params.toString()}`);
-  return data.records || [];
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams({ moduleType });
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v && v !== 'All') params.set(k, v);
+      });
+      const data = await authJsonRequest(`/content/records?${params.toString()}`);
+      return data.records || [];
+    },
+    () => fetchEmployeeEditorialRecordsRtdb(moduleType, filters)
+  );
 }
 
 export async function createEmployeeEditorialRecord(formData) {
-  const data = await authJsonRequest('/content/records', {
-    method: 'POST',
-    body: formData,
-  });
-  return data.record;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await authJsonRequest('/content/records', {
+        method: 'POST',
+        body: formData,
+      });
+      return data.record;
+    },
+    () => saveEmployeeEditorialRtdb(null, null, formData, true)
+  );
 }
 
 export async function updateEmployeeEditorialRecord(moduleType, recordId, formData) {
-  const data = await authJsonRequest(
-    `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}`,
-    {
-      method: 'PUT',
-      body: formData,
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const data = await authJsonRequest(
+        `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}`,
+        {
+          method: 'PUT',
+          body: formData,
+        }
+      );
+      return data.record;
+    },
+    () => saveEmployeeEditorialRtdb(moduleType, recordId, formData, false)
   );
-  return data.record;
 }
 
 export async function replaceEditorialRecordAttachment(moduleType, recordId, fileId, file) {
@@ -235,19 +270,28 @@ export async function deleteEditorialRecordAttachment(moduleType, recordId, file
 }
 
 export async function transitionEditorialRecord(moduleType, recordId, action, remarks = '') {
-  const data = await authJsonRequest(
-    `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}/transition`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ action, remarks }),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const data = await authJsonRequest(
+        `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}/transition`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ action, remarks }),
+        }
+      );
+      return data.record;
+    },
+    () => transitionEditorialRecordRtdb(moduleType, recordId, action, remarks)
   );
-  return data.record;
 }
 
 export async function deleteEmployeeEditorialRecord(moduleType, recordId) {
-  return authJsonRequest(
-    `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    () =>
+      authJsonRequest(
+        `/content/records/${encodeURIComponent(moduleType)}/${encodeURIComponent(recordId)}`,
+        { method: 'DELETE' }
+      ),
+    () => deleteEmployeeEditorialRtdb(moduleType, recordId)
   );
 }

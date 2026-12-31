@@ -3,6 +3,34 @@ import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
 import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 import { fetchPublicAdministrationDirectory } from './administrationApiService';
+import {
+  deleteCentralModuleRecordRtdb,
+  deleteEmployeeFacilityRtdb,
+  deleteVillageGalleryImageRtdb,
+  deleteWebCarouselSlideRtdb,
+  deleteWebContactRtdb,
+  deleteWebFacilityRtdb,
+  deleteWebTickerRtdb,
+  fetchAnalyticsOverviewRtdb,
+  fetchCentralModuleRecordsRtdb,
+  fetchEmployeeAboutPanchayatRtdb,
+  fetchEmployeeFacilitiesRtdb,
+  fetchLocationMappingMasterRtdb,
+  fetchRoleDashboardSummaryRtdb,
+  fetchScopedReportRtdb,
+  fetchVerificationQueueRtdb,
+  fetchWebManagementStateRtdb,
+  runWithRtdbFallback,
+  saveCentralModuleRecordRtdb,
+  saveEmployeeAboutPanchayatRtdb,
+  saveEmployeeFacilityRtdb,
+  saveWebContactRtdb,
+  saveWebFacilityRtdb,
+  saveWebOverviewRtdb,
+  saveWebPageRtdb,
+  saveWebTickerRtdb,
+  transitionComplaintRecordRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -42,16 +70,31 @@ async function requestPortalApi(path, options = {}) {
   if (!user) throw new Error('Employee authentication required.');
   const token = await user.getIdToken();
 
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(options.body && !(options.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...(options.headers || {}),
-    },
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body && !(options.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (netErr) {
+    const err = new Error(netErr?.message || 'API server unreachable.');
+    err.isNetworkError = true;
+    throw err;
+  }
+
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -60,47 +103,74 @@ async function requestPortalApi(path, options = {}) {
 }
 
 export async function fetchRoleDashboardSummary() {
-  return requestPortalApi('/portal/dashboard');
+  return runWithRtdbFallback(
+    () => requestPortalApi('/portal/dashboard'),
+    () => fetchRoleDashboardSummaryRtdb()
+  );
 }
 
 export async function fetchVerificationQueue(filters = {}) {
-  const params = new URLSearchParams();
-  if (filters.status) params.set('status', filters.status);
-  if (filters.kind) params.set('kind', filters.kind);
-  const data = await requestPortalApi(`/portal/verification?${params.toString()}`);
-  return data.items || [];
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      if (filters.status) params.set('status', filters.status);
+      if (filters.kind) params.set('kind', filters.kind);
+      const data = await requestPortalApi(`/portal/verification?${params.toString()}`);
+      return data.items || [];
+    },
+    () => fetchVerificationQueueRtdb(filters)
+  );
 }
 
 export async function fetchCentralModuleRecords(moduleKey, search = '') {
-  const params = new URLSearchParams();
-  if (search) params.set('search', search);
-  const data = await requestPortalApi(
-    `/portal/records/${encodeURIComponent(moduleKey)}?${params.toString()}`
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      if (search) params.set('search', search);
+      const data = await requestPortalApi(
+        `/portal/records/${encodeURIComponent(moduleKey)}?${params.toString()}`
+      );
+      return data.records || [];
+    },
+    () => fetchCentralModuleRecordsRtdb(moduleKey, search)
   );
-  return data.records || [];
 }
 
 export async function saveCentralModuleRecord(moduleKey, payload) {
-  const data = await requestPortalApi(`/portal/records/${encodeURIComponent(moduleKey)}`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.record;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi(`/portal/records/${encodeURIComponent(moduleKey)}`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.record;
+    },
+    () => saveCentralModuleRecordRtdb(moduleKey, payload)
+  );
 }
 
 export async function deleteCentralModuleRecord(moduleKey, recordId) {
-  return requestPortalApi(
-    `/portal/records/${encodeURIComponent(moduleKey)}/${encodeURIComponent(recordId)}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    () =>
+      requestPortalApi(
+        `/portal/records/${encodeURIComponent(moduleKey)}/${encodeURIComponent(recordId)}`,
+        { method: 'DELETE' }
+      ),
+    () => deleteCentralModuleRecordRtdb(moduleKey, recordId)
   );
 }
 
 export async function saveEducationRecordFormData(formData) {
-  const data = await requestPortalApi('/portal/education', {
-    method: 'POST',
-    body: formData,
-  });
-  return data.record;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/portal/education', {
+        method: 'POST',
+        body: formData,
+      });
+      return data.record;
+    },
+    () => saveEmployeeFacilityRtdb(formData)
+  );
 }
 
 export async function fetchPublicEducationDirectory({
@@ -196,56 +266,87 @@ export async function fetchPublicFacilitiesDirectory({
 }
 
 export async function fetchEmployeeFacilities({ categoryKey = 'education', search = '' } = {}) {
-  const params = new URLSearchParams({ category: categoryKey });
-  if (search) params.set('search', search);
-  const data = await requestPortalApi(`/portal/facilities?${params.toString()}`);
-  return data.records || [];
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams({ category: categoryKey });
+      if (search) params.set('search', search);
+      const data = await requestPortalApi(`/portal/facilities?${params.toString()}`);
+      return data.records || [];
+    },
+    () => fetchEmployeeFacilitiesRtdb({ categoryKey, search })
+  );
 }
 
 export async function saveEmployeeFacilityFormData(formData) {
-  const data = await requestPortalApi('/portal/facilities', {
-    method: 'POST',
-    body: formData,
-  });
-  return data.record;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/portal/facilities', {
+        method: 'POST',
+        body: formData,
+      });
+      return data.record;
+    },
+    () => saveEmployeeFacilityRtdb(formData)
+  );
 }
 
 export async function deleteEmployeeFacilityApi(categoryKey, recordId) {
-  return requestPortalApi(
-    `/portal/facilities/${encodeURIComponent(categoryKey)}/${encodeURIComponent(recordId)}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    () =>
+      requestPortalApi(
+        `/portal/facilities/${encodeURIComponent(categoryKey)}/${encodeURIComponent(recordId)}`,
+        { method: 'DELETE' }
+      ),
+    () => deleteEmployeeFacilityRtdb(categoryKey, recordId)
   );
 }
 
 export async function fetchAnalyticsOverview(filters = {}) {
-  const params = new URLSearchParams();
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '' && v !== 'All') {
-      params.set(k, v);
-    }
-  });
-  return requestPortalApi(`/portal/analytics?${params.toString()}`);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '' && v !== 'All') {
+          params.set(k, v);
+        }
+      });
+      return requestPortalApi(`/portal/analytics?${params.toString()}`);
+    },
+    () => fetchAnalyticsOverviewRtdb(filters)
+  );
 }
 
 export async function fetchScopedReport(reportType, filters = {}) {
-  const params = new URLSearchParams({ reportType });
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '' && v !== 'All') {
-      params.set(k, v);
-    }
-  });
-  return requestPortalApi(`/portal/reports?${params.toString()}`);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams({ reportType });
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '' && v !== 'All') {
+          params.set(k, v);
+        }
+      });
+      return requestPortalApi(`/portal/reports?${params.toString()}`);
+    },
+    () => fetchScopedReportRtdb(reportType, filters)
+  );
 }
 
 export async function transitionComplaintRecord(payload) {
-  return requestPortalApi('/portal/complaints/transition', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return runWithRtdbFallback(
+    () =>
+      requestPortalApi('/portal/complaints/transition', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    () => transitionComplaintRecordRtdb(payload)
+  );
 }
 
 export async function fetchLocationMappingMaster() {
-  return requestPortalApi('/mapping/master');
+  return runWithRtdbFallback(
+    () => requestPortalApi('/mapping/master'),
+    () => fetchLocationMappingMasterRtdb()
+  );
 }
 
 export async function saveGeographyMappingNode(payload) {
@@ -279,123 +380,208 @@ export async function deleteConstituencyMappingRecord(payload) {
 /* ==================== HIERARCHICAL WEB MANAGEMENT API ==================== */
 
 export async function fetchWebManagementState(scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => {
-    if (v) params.set(k, v);
-  });
-  return requestPortalApi(`/web-management?${params.toString()}`);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => {
+        if (v) params.set(k, v);
+      });
+      return requestPortalApi(`/web-management?${params.toString()}`);
+    },
+    () => fetchWebManagementStateRtdb(scopeParams)
+  );
 }
 
 export async function uploadWebCarouselSlide({ formData }) {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Employee authentication required.');
-  const token = await user.getIdToken();
-  const res = await fetch(`${API_BASE}/api/web-management/carousel`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Failed to upload carousel slide (HTTP ${res.status}).`);
-  return data.slide;
+  return runWithRtdbFallback(
+    async () => {
+      const user = auth.currentUser;
+      if (!user) throw new Error('Employee authentication required.');
+      const token = await user.getIdToken();
+      const res = await fetch(`${API_BASE}/api/web-management/carousel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        const err = new Error('Drive API backend not reachable on this host.');
+        err.isNetworkError = true;
+        throw err;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Failed to upload carousel slide (HTTP ${res.status}).`);
+      return data.slide;
+    },
+    () => {
+      throw new Error(
+        'Uploading new Carousel images to Google Drive requires the Express Drive backend (run locally via `npm run dev` or deploy `render.yaml` and set VITE_API_BASE_URL).'
+      );
+    }
+  );
 }
 
 export async function deleteWebCarouselSlide(slideId, scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(
-    `/web-management/carousel/${encodeURIComponent(slideId)}?${params.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(
+        `/web-management/carousel/${encodeURIComponent(slideId)}?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteWebCarouselSlideRtdb(slideId, scopeParams)
   );
 }
 
 export async function uploadVillageGalleryImage({ formData }) {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Employee authentication required.');
-  const token = await user.getIdToken();
-  const res = await fetch(`${API_BASE}/api/web-management/gallery`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Failed to upload gallery photo (HTTP ${res.status}).`);
-  return data.item;
+  return runWithRtdbFallback(
+    async () => {
+      const user = auth.currentUser;
+      if (!user) throw new Error('Employee authentication required.');
+      const token = await user.getIdToken();
+      const res = await fetch(`${API_BASE}/api/web-management/gallery`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (!ct.includes('application/json')) {
+        const err = new Error('Drive API backend not reachable on this host.');
+        err.isNetworkError = true;
+        throw err;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Failed to upload gallery photo (HTTP ${res.status}).`);
+      return data.item;
+    },
+    () => {
+      throw new Error(
+        'Uploading new Gallery images to Google Drive requires the Express Drive backend (run locally via `npm run dev` or deploy `render.yaml` and set VITE_API_BASE_URL).'
+      );
+    }
+  );
 }
 
 export async function deleteVillageGalleryImage(imageId, scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(
-    `/web-management/gallery/${encodeURIComponent(imageId)}?${params.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(
+        `/web-management/gallery/${encodeURIComponent(imageId)}?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteVillageGalleryImageRtdb(imageId, scopeParams)
   );
 }
 
 export async function saveWebScrollingRibbon(payload) {
-  const data = await requestPortalApi('/web-management/ticker', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.message;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/ticker', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.message;
+    },
+    () => saveWebTickerRtdb(payload)
+  );
 }
 
 export async function deleteWebScrollingRibbon(messageId, scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(
-    `/web-management/ticker/${encodeURIComponent(messageId)}?${params.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(
+        `/web-management/ticker/${encodeURIComponent(messageId)}?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteWebTickerRtdb(messageId, scopeParams)
   );
 }
 
 export async function saveWebHomepageOverviewApi(payload) {
-  const data = await requestPortalApi('/web-management/homepage-overview', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.overview;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/homepage-overview', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.overview;
+    },
+    () => saveWebOverviewRtdb(payload)
+  );
 }
 
 export async function saveWebPageSectionApi(pageKey, payload) {
-  const data = await requestPortalApi(`/web-management/page/${encodeURIComponent(pageKey)}`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.page;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi(`/web-management/page/${encodeURIComponent(pageKey)}`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.page;
+    },
+    () => saveWebPageRtdb(pageKey, payload)
+  );
 }
 
 export async function saveWebFacilityApi(payload) {
-  const data = await requestPortalApi('/web-management/facilities', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.item;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/facilities', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.item;
+    },
+    () => saveWebFacilityRtdb(payload)
+  );
 }
 
 export async function deleteWebFacilityApi(itemId, scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(
-    `/web-management/facilities/${encodeURIComponent(itemId)}?${params.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(
+        `/web-management/facilities/${encodeURIComponent(itemId)}?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteWebFacilityRtdb(itemId, scopeParams)
   );
 }
 
 export async function saveWebContactApi(payload) {
-  const data = await requestPortalApi('/web-management/contacts', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  return data.item;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/contacts', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.item;
+    },
+    () => saveWebContactRtdb(payload)
+  );
 }
 
 export async function deleteWebContactApi(itemId, scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(
-    `/web-management/contacts/${encodeURIComponent(itemId)}?${params.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(
+        `/web-management/contacts/${encodeURIComponent(itemId)}?${params.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteWebContactRtdb(itemId, scopeParams)
   );
 }
 
@@ -494,14 +680,23 @@ export async function fetchPublicAboutPanchayat({ districtId, mandalId, panchaya
 }
 
 export async function fetchEmployeeAboutPanchayat(scopeParams = {}) {
-  const params = new URLSearchParams();
-  Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
-  return requestPortalApi(`/web-management/about-panchayat?${params.toString()}`);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(`/web-management/about-panchayat?${params.toString()}`);
+    },
+    () => fetchEmployeeAboutPanchayatRtdb(scopeParams)
+  );
 }
 
 export async function saveEmployeeAboutPanchayat(payload) {
-  return requestPortalApi('/web-management/about-panchayat', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return runWithRtdbFallback(
+    () =>
+      requestPortalApi('/web-management/about-panchayat', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    () => saveEmployeeAboutPanchayatRtdb(payload)
+  );
 }

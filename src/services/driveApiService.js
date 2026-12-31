@@ -1,4 +1,14 @@
 import { auth } from '../config/firebase';
+import {
+  deleteDriveFileMetadataRtdb,
+  fetchAuditLogsRtdb,
+  fetchDriveFilesRtdb,
+  fetchDriveStatusRtdb,
+  fetchKnownDriveFoldersRtdb,
+  getActiveEmployeeSession,
+  runWithRtdbFallback,
+  transitionDriveFileRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -51,31 +61,56 @@ async function requestJson(path, options = {}) {
 }
 
 export async function fetchEmployeeProfileFromServer() {
-  const data = await requestJson('/employee/me');
-  return data.employee;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestJson('/employee/me');
+      return data.employee;
+    },
+    () => getActiveEmployeeSession()
+  );
 }
 
 export async function fetchDriveStatus() {
-  return requestJson('/drive/status');
+  return runWithRtdbFallback(
+    () => requestJson('/drive/status'),
+    () => fetchDriveStatusRtdb()
+  );
 }
 
 export async function startGoogleDriveOAuth() {
-  return requestJson('/drive/oauth/url');
+  return runWithRtdbFallback(
+    () => requestJson('/drive/oauth/url'),
+    () => {
+      throw new Error(
+        'Google Drive OAuth connection requires the Express API server (run locally via `npm run dev` or deploy `render.yaml` and set VITE_API_BASE_URL).'
+      );
+    }
+  );
 }
 
 export async function fetchKnownDriveFolders() {
-  const data = await requestJson('/drive/folders');
-  return data.folders || [];
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestJson('/drive/folders');
+      return data.folders || [];
+    },
+    () => fetchKnownDriveFoldersRtdb()
+  );
 }
 
 export async function fetchDriveFiles(filters = {}) {
-  const params = new URLSearchParams();
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v && v !== 'All') params.set(k, v);
-  });
-  const qs = params.toString();
-  const data = await requestJson(`/drive/files${qs ? `?${qs}` : ''}`);
-  return data.files || [];
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v && v !== 'All') params.set(k, v);
+      });
+      const qs = params.toString();
+      const data = await requestJson(`/drive/files${qs ? `?${qs}` : ''}`);
+      return data.files || [];
+    },
+    () => fetchDriveFilesRtdb(filters)
+  );
 }
 
 /**
@@ -163,40 +198,68 @@ export async function replaceDriveFileWithProgress({
 }
 
 export async function transitionDriveFileWorkflow({ fileId, action, visibility, remarks }) {
-  const data = await requestJson(`/drive/files/${encodeURIComponent(fileId)}/transition`, {
-    method: 'POST',
-    body: JSON.stringify({ action, visibility, remarks }),
-  });
-  return data.file;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestJson(`/drive/files/${encodeURIComponent(fileId)}/transition`, {
+        method: 'POST',
+        body: JSON.stringify({ action, visibility, remarks }),
+      });
+      return data.file;
+    },
+    () => transitionDriveFileRtdb({ fileId, action, visibility, remarks })
+  );
 }
 
 export async function deleteDriveFile(fileId) {
-  return requestJson(`/drive/files/${encodeURIComponent(fileId)}`, {
-    method: 'DELETE',
-  });
+  return runWithRtdbFallback(
+    () =>
+      requestJson(`/drive/files/${encodeURIComponent(fileId)}`, {
+        method: 'DELETE',
+      }),
+    () => deleteDriveFileMetadataRtdb(fileId)
+  );
 }
 
 export async function fetchEmployeePreviewBlobUrl(fileId, download = false) {
-  const token = await getBearerToken();
-  const response = await fetch(
-    apiUrl(`/drive/files/${encodeURIComponent(fileId)}/preview${download ? '?download=1' : ''}`),
-    {
-      headers: { Authorization: `Bearer ${token}` },
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const token = await getBearerToken();
+      const response = await fetch(
+        apiUrl(`/drive/files/${encodeURIComponent(fileId)}/preview${download ? '?download=1' : ''}`),
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      const ct = String(response.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        const err = new Error('Drive API preview endpoint not hosted on static server.');
+        err.isNetworkError = true;
+        throw err;
+      }
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || `Unable to preview file (HTTP ${response.status}).`);
+      }
+      const blob = await response.blob();
+      return URL.createObjectURL(blob);
+    },
+    () =>
+      download
+        ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`
+        : `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`
   );
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    throw new Error(errData.error || `Unable to preview file (HTTP ${response.status}).`);
-  }
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
 }
 
 export async function fetchAuditLogs(filters = {}) {
-  const params = new URLSearchParams();
-  if (filters.fileId) params.set('fileId', filters.fileId);
-  if (filters.limit) params.set('limit', String(filters.limit));
-  const qs = params.toString();
-  const data = await requestJson(`/drive/audit-logs${qs ? `?${qs}` : ''}`);
-  return data.logs || [];
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      if (filters.fileId) params.set('fileId', filters.fileId);
+      if (filters.limit) params.set('limit', String(filters.limit));
+      const qs = params.toString();
+      const data = await requestJson(`/drive/audit-logs${qs ? `?${qs}` : ''}`);
+      return data.logs || [];
+    },
+    () => fetchAuditLogsRtdb(filters)
+  );
 }

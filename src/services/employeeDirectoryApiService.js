@@ -1,4 +1,10 @@
 import { auth } from '../config/firebase';
+import {
+  fetchScopedEmployeesRtdb,
+  lookupEmployeeByNineDigitIdRtdb,
+  runWithRtdbFallback,
+  updateSelfProfileRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -7,16 +13,29 @@ async function requestEmployeeApi(path, options = {}) {
   if (!user) throw new Error('Employee authentication required.');
   const token = await user.getIdToken();
 
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(options.body && !(options.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...(options.headers || {}),
-    },
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body && !(options.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (netErr) {
+    const err = new Error(netErr?.message || 'API server unreachable.');
+    err.isNetworkError = true;
+    throw err;
+  }
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -25,15 +44,25 @@ async function requestEmployeeApi(path, options = {}) {
 }
 
 export async function fetchScopedEmployees() {
-  const data = await requestEmployeeApi('/employees/list');
-  return data.employees || [];
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi('/employees/list');
+      return data.employees || [];
+    },
+    () => fetchScopedEmployeesRtdb()
+  );
 }
 
 export async function lookupEmployeeByNineDigitId(employeeNumber) {
-  const data = await requestEmployeeApi(
-    `/employees/lookup/${encodeURIComponent(String(employeeNumber || '').trim())}`
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi(
+        `/employees/lookup/${encodeURIComponent(String(employeeNumber || '').trim())}`
+      );
+      return data.employee;
+    },
+    () => lookupEmployeeByNineDigitIdRtdb(employeeNumber)
   );
-  return data.employee;
 }
 
 export async function relieveEmployeeById(employeeNumber, remarks = '') {
@@ -89,12 +118,17 @@ export async function resetEmployeePasswordById(uid) {
 }
 
 export async function updateSelfProfile(payload) {
-  const isFormData = payload instanceof FormData;
-  const data = await requestEmployeeApi('/employee/profile', {
-    method: 'PUT',
-    body: isFormData ? payload : JSON.stringify(payload),
-  });
-  return data.employee;
+  return runWithRtdbFallback(
+    async () => {
+      const isFormData = payload instanceof FormData;
+      const data = await requestEmployeeApi('/employee/profile', {
+        method: 'PUT',
+        body: isFormData ? payload : JSON.stringify(payload),
+      });
+      return data.employee;
+    },
+    () => updateSelfProfileRtdb(payload)
+  );
 }
 
 /* ==================== PUBLIC 6-DIGIT OTP PASSWORD RESET ==================== */
@@ -131,7 +165,10 @@ export async function confirmPasswordResetWithOtpApi({ identifier, resetToken, n
 /* ==================== SUPER ADMIN OFFICIAL MAIL SETTINGS ==================== */
 
 export async function fetchMailServerStatus() {
-  return requestEmployeeApi('/mail/status');
+  return runWithRtdbFallback(
+    () => requestEmployeeApi('/mail/status'),
+    () => ({ configured: false, offline: true, senderEmail: 'lalsacomputers@gmail.com' })
+  );
 }
 
 export async function updateMailServerSettings(payload) {

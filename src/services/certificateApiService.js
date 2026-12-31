@@ -1,4 +1,16 @@
 import { auth } from '../config/firebase';
+import {
+  fetchAdminCertificateConfigRtdb,
+  fetchEmployeeApplicationDetailRtdb,
+  fetchEmployeeCertificateApplicationsRtdb,
+  fetchEmployeeServiceRequestsRtdb,
+  fetchPublicCertificateCatalogRtdb,
+  runWithRtdbFallback,
+  saveAdminCertificateTypeRtdb,
+  submitSecretaryDecisionRtdb,
+  submitVerifierDecisionRtdb,
+  updateAdminCertificateSettingsRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -54,6 +66,12 @@ export const CERTIFICATE_STATUS_META = {
 };
 
 async function parseApiJson(res) {
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -74,8 +92,13 @@ async function authHeaders(extra = {}) {
 /* ==================== PUBLIC CITIZEN CLIENT ==================== */
 
 export async function fetchPublicCertificateCatalog() {
-  const res = await fetch(`${API_BASE}/api/certificates/public/types`);
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/certificates/public/types`);
+      return parseApiJson(res);
+    },
+    () => fetchPublicCertificateCatalogRtdb()
+  );
 }
 
 export async function submitPublicServiceRequest(payload) {
@@ -165,9 +188,14 @@ export async function verifyPublicCertificateNumber(certificateNumber) {
 /* ==================== EMPLOYEE WORKFLOW CLIENT ==================== */
 
 export async function fetchEmployeeServiceRequests() {
-  const headers = await authHeaders();
-  const res = await fetch(`${API_BASE}/api/certificates/employee/service-requests`, { headers });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE}/api/certificates/employee/service-requests`, { headers });
+      return parseApiJson(res);
+    },
+    () => fetchEmployeeServiceRequestsRtdb()
+  );
 }
 
 export async function submitEmployeeCertificateForm(formData) {
@@ -181,52 +209,72 @@ export async function submitEmployeeCertificateForm(formData) {
 }
 
 export async function fetchEmployeeCertificateApplications(filters = {}) {
-  const params = new URLSearchParams();
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && String(v).trim() !== '' && v !== 'All') {
-      params.set(k, String(v));
-    }
-  });
-  const headers = await authHeaders();
-  const res = await fetch(`${API_BASE}/api/certificates/employee/applications?${params.toString()}`, {
-    headers,
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== '' && v !== 'All') {
+          params.set(k, String(v));
+        }
+      });
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE}/api/certificates/employee/applications?${params.toString()}`, {
+        headers,
+      });
+      return parseApiJson(res);
+    },
+    () => fetchEmployeeCertificateApplicationsRtdb(filters)
+  );
 }
 
 export async function fetchEmployeeApplicationDetail(applicationId) {
-  const headers = await authHeaders();
-  const res = await fetch(
-    `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}`,
-    { headers }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders();
+      const res = await fetch(
+        `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}`,
+        { headers }
+      );
+      return parseApiJson(res);
+    },
+    () => fetchEmployeeApplicationDetailRtdb(applicationId)
   );
-  return parseApiJson(res);
 }
 
 export async function submitVerifierDecision(applicationId, payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(
-    `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}/verifier-action`,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(
+        `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}/verifier-action`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseApiJson(res);
+    },
+    () => submitVerifierDecisionRtdb(applicationId, payload)
   );
-  return parseApiJson(res);
 }
 
 export async function submitSecretaryDecision(applicationId, payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(
-    `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}/secretary-action`,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(
+        `${API_BASE}/api/certificates/employee/applications/${encodeURIComponent(applicationId)}/secretary-action`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseApiJson(res);
+    },
+    () => submitSecretaryDecisionRtdb(applicationId, payload)
   );
-  return parseApiJson(res);
 }
 
 export async function fetchProtectedDocumentObjectUrl(applicationId, docId, download = false) {
@@ -247,27 +295,42 @@ export async function fetchProtectedDocumentObjectUrl(applicationId, docId, down
 }
 
 export async function fetchAdminCertificateConfig() {
-  const headers = await authHeaders();
-  const res = await fetch(`${API_BASE}/api/certificates/admin/config`, { headers });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE}/api/certificates/admin/config`, { headers });
+      return parseApiJson(res);
+    },
+    () => fetchAdminCertificateConfigRtdb()
+  );
 }
 
 export async function saveAdminCertificateType(payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(`${API_BASE}/api/certificates/admin/types`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`${API_BASE}/api/certificates/admin/types`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => saveAdminCertificateTypeRtdb(payload)
+  );
 }
 
 export async function updateAdminCertificateSettings(payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(`${API_BASE}/api/certificates/admin/settings`, {
-    method: 'PUT',
-    headers,
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`${API_BASE}/api/certificates/admin/settings`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => updateAdminCertificateSettingsRtdb(payload)
+  );
 }

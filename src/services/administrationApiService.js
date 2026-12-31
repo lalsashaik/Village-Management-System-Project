@@ -2,6 +2,13 @@ import { get, ref } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
 import { resolvePublicMediaUrl } from '../utils/mediaUrl';
+import {
+  deleteAdministrationRecordRtdb,
+  fetchAdministrationRecordsRtdb,
+  fetchConstituenciesListRtdb,
+  runWithRtdbFallback,
+  saveAdministrationRecordRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -402,16 +409,29 @@ async function requestAdminApi(path, options = {}) {
   if (!user) throw new Error('Employee authentication required.');
   const token = await user.getIdToken();
 
-  const res = await fetch(`${API_BASE}/api${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(options.body && !(options.body instanceof FormData)
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...(options.headers || {}),
-    },
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body && !(options.body instanceof FormData)
+          ? { 'Content-Type': 'application/json' }
+          : {}),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (netErr) {
+    const err = new Error(netErr?.message || 'API server unreachable.');
+    err.isNetworkError = true;
+    throw err;
+  }
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -420,35 +440,53 @@ async function requestAdminApi(path, options = {}) {
 }
 
 export async function fetchConstituenciesList() {
-  return requestAdminApi('/administration/constituencies');
+  return runWithRtdbFallback(
+    () => requestAdminApi('/administration/constituencies'),
+    () => fetchConstituenciesListRtdb()
+  );
 }
 
 export async function fetchAdministrationRecords(params = {}) {
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v) qs.set(k, v);
-  });
-  const data = await requestAdminApi(`/administration/records?${qs.toString()}`);
-  return data.records || [];
+  return runWithRtdbFallback(
+    async () => {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) qs.set(k, v);
+      });
+      const data = await requestAdminApi(`/administration/records?${qs.toString()}`);
+      return data.records || [];
+    },
+    () => fetchAdministrationRecordsRtdb(params)
+  );
 }
 
 export async function saveAdministrationRecord(formData) {
-  const data = await requestAdminApi('/administration/records', {
-    method: 'POST',
-    body: formData,
-  });
-  return data.record;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestAdminApi('/administration/records', {
+        method: 'POST',
+        body: formData,
+      });
+      return data.record;
+    },
+    () => saveAdministrationRecordRtdb(formData)
+  );
 }
 
 export async function deleteAdministrationRecord(level, recordId, params = {}) {
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v) qs.set(k, v);
-  });
-  return requestAdminApi(
-    `/administration/records/${encodeURIComponent(level)}/${encodeURIComponent(
-      recordId
-    )}?${qs.toString()}`,
-    { method: 'DELETE' }
+  return runWithRtdbFallback(
+    () => {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v) qs.set(k, v);
+      });
+      return requestAdminApi(
+        `/administration/records/${encodeURIComponent(level)}/${encodeURIComponent(
+          recordId
+        )}?${qs.toString()}`,
+        { method: 'DELETE' }
+      );
+    },
+    () => deleteAdministrationRecordRtdb(level, recordId, params)
   );
 }

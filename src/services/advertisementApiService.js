@@ -1,4 +1,12 @@
 import { auth } from '../config/firebase';
+import {
+  fetchEmployeeAdvertisementListRtdb,
+  runWithRtdbFallback,
+  saveAdRemovalStatusRtdb,
+  submitAdSecretaryDecisionRtdb,
+  submitAdVerifierDecisionRtdb,
+  submitEmployeeAdvertisementRtdb,
+} from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -26,6 +34,12 @@ export const AD_STATUS_META = {
 };
 
 async function parseJson(res) {
+  const ct = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) {
+    const err = new Error('Backend API server is not reachable on this host.');
+    err.isNetworkError = true;
+    throw err;
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (HTTP ${res.status}).`);
@@ -92,66 +106,91 @@ export async function translateAdTextsToTelugu(texts = [], modes = {}) {
 /* ==================== EMPLOYEE PORTAL CLIENT ==================== */
 
 export async function submitEmployeeAdvertisementApplication(payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(`${API_BASE}/api/advertisements/employee/apply`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
-  return parseJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`${API_BASE}/api/advertisements/employee/apply`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      });
+      return parseJson(res);
+    },
+    () => submitEmployeeAdvertisementRtdb(payload)
+  );
 }
 
 export async function fetchEmployeeAdvertisementList(filters = {}) {
-  const params = new URLSearchParams();
-  Object.entries(filters).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && String(v).trim() !== '' && v !== 'All') {
-      params.set(k, String(v));
-    }
-  });
-  const headers = await authHeaders();
-  const res = await fetch(`${API_BASE}/api/advertisements/employee/list?${params.toString()}`, {
-    headers,
-  });
-  return parseJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && String(v).trim() !== '' && v !== 'All') {
+          params.set(k, String(v));
+        }
+      });
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE}/api/advertisements/employee/list?${params.toString()}`, {
+        headers,
+      });
+      return parseJson(res);
+    },
+    () => fetchEmployeeAdvertisementListRtdb(filters)
+  );
 }
 
 export async function submitAdvertisementVerifierDecision(applicationId, payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(
-    `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/verifier-action`,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(
+        `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/verifier-action`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseJson(res);
+    },
+    () => submitAdVerifierDecisionRtdb(applicationId, payload)
   );
-  return parseJson(res);
 }
 
 export async function submitAdvertisementSecretaryDecision(applicationId, payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(
-    `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/secretary-action`,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(
+        `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/secretary-action`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseJson(res);
+    },
+    () => submitAdSecretaryDecisionRtdb(applicationId, payload)
   );
-  return parseJson(res);
 }
 
 export async function saveAdvertisementRemovalStatus(applicationId, payload) {
-  const headers = await authHeaders({ 'Content-Type': 'application/json' });
-  const res = await fetch(
-    `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/removal-status`,
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const headers = await authHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(
+        `${API_BASE}/api/advertisements/employee/${encodeURIComponent(applicationId)}/removal-status`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseJson(res);
+    },
+    () => saveAdRemovalStatusRtdb(applicationId, payload)
   );
-  return parseJson(res);
 }
 
 export async function openAuthenticatedAdPdf(pathWithQuery, fallbackFilename = 'Document.pdf') {

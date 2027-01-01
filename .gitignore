@@ -13,7 +13,7 @@ dist-ssr
 *.local
 .env
 .env.*
-!.env.example
+.env.example
 serviceAccountKey*.json
 *firebase-adminsdk*.json
 server/.drive-oauth-tokens.json

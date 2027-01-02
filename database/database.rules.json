@@ -316,7 +316,7 @@
 
     "employeeNumbers": {
       ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('role').val() === 'super_admin' || root.child('employees').child(auth.uid).child('role').val() === 'district_manager' || root.child('employees').child(auth.uid).child('role').val() === 'mandal_manager')",
       ".indexOn": ["uid", "officeStatus", "districtId", "mandalId", "villageId"],
       "$employeeId": {
         ".read": true
@@ -382,15 +382,27 @@
       "serviceRequests": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
         ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".indexOn": ["serviceRequestNumber", "panchayatId", "status"]
+        ".indexOn": ["serviceRequestNumber", "panchayatId", "status"],
+        "$requestId": {
+          ".read": true,
+          ".write": "!data.exists() && newData.exists() && newData.child('requestId').val() === $requestId"
+        }
       },
       "citizenAppointments": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$appointmentId": {
+          ".read": true,
+          ".write": "!data.exists() && newData.exists() && newData.child('appointmentId').val() === $appointmentId"
+        }
       },
       "citizenFeedback": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$feedbackId": {
+          ".read": true,
+          ".write": "!data.exists() && newData.exists() && newData.child('feedbackId').val() === $feedbackId"
+        }
       },
       "applications": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
@@ -401,15 +413,27 @@
           "panchayatId",
           "mandalId",
           "districtId"
-        ]
+        ],
+        "$applicationId": {
+          ".read": true
+        }
       },
       "applicationHistory": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$applicationId": {
+          ".read": true
+        }
       },
       "citizenNotifications": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$refNo": {
+          ".read": true,
+          "$notifId": {
+            ".write": "!data.exists() && newData.exists()"
+          }
+        }
       },
       "issuedCertificatesIndex": {
         ".read": true,
@@ -417,7 +441,11 @@
       },
       "referenceLookup": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$refNo": {
+          ".read": true,
+          ".write": "!data.exists() && newData.exists()"
+        }
       },
       "dailyCounters": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
@@ -425,13 +453,48 @@
       },
       "referenceCounters": {
         ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$counterKey": {
+          ".read": true,
+          ".write": "newData.isNumber()"
+        }
+      }
+    },
+
+    "grievance-details": {
+      ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      "$districtSlug": {
+        "$mandalSlug": {
+          "$panchayatSlug": {
+            "$applicationNumber": {
+              ".read": true,
+              ".write": "!data.exists() && newData.exists() && newData.child('applicationNumber').val() === $applicationNumber"
+            }
+          }
+        }
       }
     },
 
     "advertisementPermissions": {
       ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
-      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')"
+      ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+      "applications": {
+        ".read": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        ".write": "auth != null && (auth.token.admin === true || root.child('employees').child(auth.uid).child('status').val() === 'active')",
+        "$applicationId": {
+          ".read": true,
+          ".write": "!data.exists() && newData.exists() && newData.child('applicationId').val() === $applicationId"
+        }
+      },
+      "history": {
+        "$applicationId": {
+          ".read": true,
+          "$logId": {
+            ".write": "!data.exists() && newData.exists()"
+          }
+        }
+      }
     }
   }
 }

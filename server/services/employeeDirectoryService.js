@@ -730,6 +730,7 @@ export async function assignEmployeeToNewOfficeByNumber({
 export async function assignNewEmployeeByAdmin({
   email,
   displayName,
+  gender = '',
   mobileNumber = '',
   designation = '',
   role,
@@ -840,6 +841,7 @@ export async function assignNewEmployeeByAdmin({
     email: userRecord.email || cleanEmail,
     displayName:
       String(displayName || '').trim() || existingProfile.displayName || userRecord.displayName || cleanEmail,
+    gender: String(gender || '').trim() || existingProfile.gender || '',
     mobileNumber: String(mobileNumber || '').trim() || existingProfile.mobileNumber || '',
     designation: String(designation || '').trim() || existingProfile.designation || targetRoleDef.label,
     role: targetRoleDef.key,
@@ -1018,6 +1020,8 @@ export async function updateEmployeeAccount({ targetUid, updates = {}, actorEmpl
     employeeId: ensured.employeeId,
     displayName:
       updates.displayName !== undefined ? String(updates.displayName).trim() : existing.displayName,
+    gender:
+      updates.gender !== undefined ? String(updates.gender).trim() : existing.gender || '',
     mobileNumber:
       updates.mobileNumber !== undefined ? String(updates.mobileNumber).trim() : existing.mobileNumber || '',
     designation:

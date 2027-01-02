@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import { getFirebaseAdmin } from '../config/firebaseAdmin.js';
+import {
+  normalizePopupPriority,
+  selectWinningPopupBanner,
+} from '../../src/config/popupPolicy.js';
 import { serverConfig } from '../config/env.js';
 import { authorizeEmployeeTarget, getRoleDefinition } from '../config/roles.js';
 import { resolveFirebaseLocationHierarchy } from './rtdbLocationResolver.js';
@@ -288,9 +292,196 @@ export async function getScopedWebManagementData(employee, query = {}) {
     scrollingMessages,
     overview,
     pages,
+    siteAppearance: node.siteAppearance || { themeKey: 'classic' },
+    popupBanner: node.popupBanner || null,
     facilities,
     contacts,
   };
+}
+
+const POPUP_BANNER_ROLES = new Set([
+  'super_admin',
+  'district_manager',
+  'mandal_manager',
+  'secretary',
+  'verifier',
+]);
+
+async function resolvePopupScope(employee, rawScope = {}) {
+  const roleDef = getRoleDefinition(employee?.role);
+  if (!roleDef || !POPUP_BANNER_ROLES.has(employee?.role)) {
+    throw httpErr(403, 'Popup / Overlay Banner is restricted to Super Admin through Verifier roles.');
+  }
+  const requestedScope = String(rawScope.scopeLevel || roleDef.scopeLevel || 'village').toLowerCase();
+  const scopeLevel = requestedScope === 'panchayat' ? 'village' : requestedScope;
+  const districtId = rawScope.districtId || employee.districtId || null;
+  const mandalId = rawScope.mandalId || employee.mandalId || null;
+  const villageId = rawScope.villageId || rawScope.panchayatId || employee.villageId || employee.panchayatId || null;
+
+  const authCheck = authorizeEmployeeTarget(employee, { scopeLevel, districtId, mandalId, villageId });
+  if (!authCheck.allowed) throw httpErr(403, authCheck.reason || 'Out of scope.');
+
+  const hierarchy = await resolveFirebaseLocationHierarchy({
+    scopeLevel,
+    districtId,
+    mandalId,
+    villageId,
+  });
+  return {
+    scopeLevel,
+    hierarchy,
+    basePath: getScopeBaseRtdbPath(scopeLevel, hierarchy),
+  };
+}
+
+export async function getWebPopupBanner({ employee, query = {} }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw httpErr(503, error);
+  const { basePath } = await resolvePopupScope(employee, query);
+  const snap = await db.ref(`${basePath}/popupBanner`).get().catch(() => null);
+  return snap?.exists() ? snap.val() : null;
+}
+
+export async function saveWebPopupBanner({ employee, body = {}, file = null }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw httpErr(503, error);
+
+  const { scopeLevel, hierarchy, basePath } = await resolvePopupScope(employee, body);
+  const prevSnap = await db.ref(`${basePath}/popupBanner`).get().catch(() => null);
+  const prev = prevSnap?.exists() ? prevSnap.val() : {};
+
+  const title = cleanText(body.title, 180);
+  const message = cleanText(body.message, 2500);
+  const published = body.published === true || String(body.published).toLowerCase() === 'true';
+  const removeImage = body.removeImage === true || String(body.removeImage).toLowerCase() === 'true';
+  const priorityMode = normalizePopupPriority(body.priorityMode);
+  const rawExpiresAt = String(body.expiresAt || '').trim();
+  const parsedExpiresMs = rawExpiresAt ? Date.parse(rawExpiresAt) : NaN;
+
+  if (!rawExpiresAt || Number.isNaN(parsedExpiresMs)) {
+    throw httpErr(400, 'Mandatory Expiry Date & Time is required for Popup / Overlay Banners.');
+  }
+  if (published && parsedExpiresMs <= Date.now()) {
+    throw httpErr(400, 'Expiry Date & Time must be in the future when publishing a Popup Banner.');
+  }
+  const expiresAt = new Date(parsedExpiresMs).toISOString();
+
+  let imageUrl = removeImage ? '' : cleanText(body.imageUrl, 600) || prev.imageUrl || '';
+  let driveFileId = removeImage ? null : prev.driveFileId || null;
+
+  if (file) {
+    if (!ALLOWED_IMAGE_MIME.has(file.mimetype)) {
+      throw httpErr(400, 'Only JPG, PNG, WEBP, or GIF image files are allowed for popup banners.');
+    }
+    const { drive, folderId } = await ensureModuleMediaFolder({
+      moduleFolderName: 'PopupBanners',
+      scopeLevel,
+      districtName: hierarchy.districtName,
+      mandalName: hierarchy.mandalName,
+      villageName: hierarchy.villageName,
+    });
+    const uploaded = await uploadFileToDrive({
+      drive,
+      folderId,
+      fileName: `popup_${Date.now()}_${file.originalname.replace(/\s+/g, '_')}`,
+      mimeType: file.mimetype,
+      buffer: file.buffer,
+      description: `Mana Ooru Popup Banner (${title || scopeLevel})`,
+      appProperties: { visibility: 'public', module: 'popup_banner' },
+    });
+    driveFileId = uploaded.id;
+    imageUrl = `/api/drive/public/media/${encodeURIComponent(uploaded.id)}`;
+  }
+
+  if (published && !title && !message && !imageUrl) {
+    throw httpErr(400, 'Provide a title, message text, or banner photo before publishing.');
+  }
+
+  const record = {
+    bannerId: prev.bannerId || `POP_${Date.now()}_${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+    scopeLevel,
+    districtId: hierarchy.districtId || null,
+    mandalId: hierarchy.mandalId || null,
+    villageId: hierarchy.villageId || null,
+    priorityMode,
+    expiresAt,
+    title,
+    message,
+    imageUrl,
+    driveFileId,
+    published,
+    updatedByUid: employee.uid,
+    updatedByName: employee.displayName || employee.email,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await db.ref(`${basePath}/popupBanner`).set(record);
+  return record;
+}
+
+export async function deleteWebPopupBanner({ employee, query = {} }) {
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw httpErr(503, error);
+  const { basePath } = await resolvePopupScope(employee, query);
+  const snap = await db.ref(`${basePath}/popupBanner`).get().catch(() => null);
+  const prev = snap?.exists() ? snap.val() : null;
+  if (prev?.driveFileId) {
+    await deleteFileFromDrive(prev.driveFileId).catch(() => null);
+  }
+  await db.ref(`${basePath}/popupBanner`).remove();
+  return { removed: true };
+}
+
+const ALLOWED_FESTIVAL_THEMES = new Set([
+  'classic',
+  'sankranthi',
+  'ugadi',
+  'maha_shivaratri',
+  'holi',
+  'sri_rama_navami',
+  'hanuman_jayanti',
+  'raksha_bandhan',
+  'krishna_janmashtami',
+  'vinayaka_chavithi',
+  'vijayadashami',
+  'deepavali',
+  'ramzan',
+  'bakrid',
+  'christmas',
+  'good_friday',
+  'new_year',
+  'republic_day',
+  'independence_day',
+  'gandhi_jayanti',
+  'international_yoga_day',
+  'ap_formation_day',
+]);
+
+export async function saveWebSiteAppearance({ employee, body = {} }) {
+  if (employee?.role !== 'super_admin') {
+    throw httpErr(403, 'Only Super Admin can configure festival themes and site appearance.');
+  }
+  const { db, configured, error } = getFirebaseAdmin();
+  if (!configured || !db) throw httpErr(503, error);
+
+  const { basePath } = await resolveAndAuthorizeScope(employee, body);
+  const themeKey = String(body.themeKey || 'classic').trim().toLowerCase();
+  if (!ALLOWED_FESTIVAL_THEMES.has(themeKey)) {
+    throw httpErr(400, `Unsupported theme "${themeKey}".`);
+  }
+
+  const record = {
+    themeKey,
+    customGreetingEn: cleanText(body.customGreetingEn, 220),
+    customGreetingTe: cleanText(body.customGreetingTe, 220),
+    updatedByUid: employee.uid,
+    updatedByEmployeeId: employee.employeeId || null,
+    updatedByName: employee.displayName || employee.email,
+    updatedAt: new Date().toISOString(),
+  };
+
+  await db.ref(`${basePath}/siteAppearance`).set(record);
+  return record;
 }
 
 /**
@@ -921,12 +1112,31 @@ export async function getPublicWebPortalCascade({ districtId, mandalId, panchaya
     };
   });
 
+  const siteAppearance =
+    vilNode?.siteAppearance ||
+    mandalNode?.siteAppearance ||
+    distNode?.siteAppearance ||
+    stateNode?.siteAppearance ||
+    { themeKey: 'classic' };
+
+  const popupBanner = selectWinningPopupBanner(
+    {
+      state: stateNode?.popupBanner || null,
+      district: distNode?.popupBanner || null,
+      mandal: mandalNode?.popupBanner || null,
+      village: vilNode?.popupBanner || null,
+    },
+    { includeLocalScopes: Boolean(panchayatId) }
+  );
+
   return {
     carousel,
     villageGallery,
     tickerMessages,
     overview,
     pages,
+    siteAppearance,
+    popupBanner,
     aboutPanchayatProfile: vilNode?.aboutPanchayatProfile || null,
   };
 }

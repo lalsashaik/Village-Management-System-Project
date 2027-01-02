@@ -4,16 +4,20 @@ import { requireAuthenticatedEmployee } from '../middleware/authMiddleware.js';
 import {
   addVillageGalleryImage,
   addWebCarouselSlide,
+  deleteWebPopupBanner,
   deleteWebScrollingMessage,
   getPublicWebPortalCascade,
   getScopedWebManagementData,
+  getWebPopupBanner,
   removeVillageGalleryImage,
   removeWebCarouselSlide,
   removeWebFacilityOrContact,
   saveWebFacilityOrContact,
   saveWebHomepageOverview,
   saveWebPageSection,
+  saveWebPopupBanner,
   saveWebScrollingMessage,
+  saveWebSiteAppearance,
 } from '../services/webManagementService.js';
 import {
   getEmployeeAboutPanchayatData,
@@ -433,6 +437,60 @@ router.post('/web-management/homepage-overview', requireAuthenticatedEmployee, a
       body: req.body || {},
     });
     return res.json({ overview });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post('/web-management/site-appearance', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const siteAppearance = await saveWebSiteAppearance({
+      employee: req.employee,
+      body: req.body || {},
+    });
+    return res.json({ siteAppearance });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.get('/web-management/popup-banner', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const popupBanner = await getWebPopupBanner({
+      employee: req.employee,
+      query: req.query || {},
+    });
+    return res.json({ popupBanner });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post(
+  '/web-management/popup-banner',
+  requireAuthenticatedEmployee,
+  uploadWebImage.single('image'),
+  async (req, res) => {
+    try {
+      const popupBanner = await saveWebPopupBanner({
+        employee: req.employee,
+        body: req.body || {},
+        file: req.file || null,
+      });
+      return res.json({ popupBanner });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ error: err.message });
+    }
+  }
+);
+
+router.delete('/web-management/popup-banner', requireAuthenticatedEmployee, async (req, res) => {
+  try {
+    const result = await deleteWebPopupBanner({
+      employee: req.employee,
+      query: req.query || {},
+    });
+    return res.json(result);
   } catch (err) {
     return res.status(err.statusCode || 400).json({ error: err.message });
   }

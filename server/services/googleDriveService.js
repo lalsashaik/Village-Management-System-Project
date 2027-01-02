@@ -900,8 +900,8 @@ export async function uploadFileToDrive({
   if (res.data?.id) {
     fileMetaMemoryCache.set(res.data.id, { data: res.data, ts: Date.now() });
     if (
-      appProperties?.visibility === 'public' &&
-      appProperties?.module !== 'employee_profile'
+      appProperties?.visibility === 'public' ||
+      appProperties?.module === 'employee_profile'
     ) {
       await drive.permissions
         .create({

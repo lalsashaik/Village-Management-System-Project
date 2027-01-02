@@ -2,23 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, Menu, RefreshCw, ShieldCheck } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
-import userPlaceholder from '../../assets/images/user-placeholder.png';
+import { NameInitialsAvatar } from '../common/NameInitialsAvatar';
 import { LanguageSelector } from '../navigation/LanguageSelector';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
 import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
 import { scrollToSection } from '../../utils/scrollUtils';
 import { PANCHAYAT_NAV_ITEMS, resolvePanchayatNavId } from './PanchayatSidebar';
+import { resolveFestivalTheme } from '../../config/festivalThemes';
+import { FestivalGreetingBanner, FestivalThemeDecor } from './FestivalThemeDecor';
 
 export function PanchayatHeader({
   district,
   mandal,
   panchayat,
   portalBaseUrl,
+  siteAppearance,
   onChangeLocation,
   onSelectUpcomingSection,
   onOpenSidebar,
 }) {
+  const theme = resolveFestivalTheme(siteAppearance);
   const [openDropdownId, setOpenDropdownId] = useState(null);
   const [officials, setOfficials] = useState({
     chiefMinister: null,
@@ -146,15 +150,18 @@ export function PanchayatHeader({
   return (
     <>
       {/* Branding Header: Always sticky at top on mobile (< lg); static on lg+ desktop so the menu bar sticks at top */}
-      <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 shadow-2xs backdrop-blur-md lg:static lg:border-b-0">
+      <header
+        className={`relative sticky top-0 z-40 border-b border-[#E2E8F0] shadow-2xs backdrop-blur-md transition-colors duration-500 lg:static lg:border-b-0 ${theme.headerBgClass}`}
+      >
         <div
           aria-hidden="true"
-          className="h-1 w-full bg-gradient-to-r from-[#14532D] via-[#F59E0B] to-[#14532D]"
+          className={`h-1.5 w-full ${theme.topStripeClass}`}
         />
 
         {/* Full-Width Compact Header Banner */}
-        <div className="w-full bg-white/90 px-3 py-1.5 sm:px-5 lg:px-6 lg:py-2">
-          <div className="grid w-full grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2 lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+        <div className="relative w-full px-3 py-1.5 sm:px-5 lg:px-6 lg:py-2">
+          <FestivalThemeDecor theme={theme} isTelugu={isTelugu} />
+          <div className="relative z-10 grid w-full grid-cols-[auto_1fr_auto] items-center gap-2 lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
             {/* Left: Mobile Sidebar Toggle + Full-width Compact Desktop Actions */}
             <div className="flex items-center justify-start">
               <button
@@ -191,10 +198,14 @@ export function PanchayatHeader({
                 className="h-10 w-10 shrink-0 object-contain sm:h-12 sm:w-12 lg:h-14 lg:w-14"
               />
               <div className="min-w-0 text-center leading-tight">
-                <h1 className="font-telugu-display text-xl font-normal tracking-wide text-[#14532D] drop-shadow-2xs sm:text-3xl lg:text-[1.9rem]">
+                <h1
+                  className={`font-telugu-display text-xl font-normal tracking-wide drop-shadow-2xs sm:text-3xl lg:text-[1.9rem] ${theme.titleColorClass}`}
+                >
                   మన ఊరు
                 </h1>
-                <p className="font-telugu mt-0.5 hidden text-xs font-bold text-[#D97706] sm:block sm:text-[13px]">
+                <p
+                  className={`font-telugu mt-0.5 hidden text-xs font-bold sm:block sm:text-[13px] ${theme.subtitleColorClass}`}
+                >
                   అన్ని సేవలు &bull; ఒకే చోట
                 </p>
                 {locationLine && (
@@ -205,9 +216,11 @@ export function PanchayatHeader({
               </div>
             </Link>
 
-            {/* Right: Mobile Spacer + Compact CM & Deputy CM Chips on Desktop */}
+            {/* Right: Instant Mobile Language Toggle + Compact CM & Deputy CM Chips on Desktop */}
             <div className="flex items-center justify-end gap-2">
-              <span className="h-9 w-9 lg:hidden" aria-hidden="true" />
+              <div className="lg:hidden">
+                <LanguageSelector compact />
+              </div>
 
               {(officials.chiefMinister || officials.deputyChiefMinister) && (
                 <div className="hidden items-center justify-end gap-2 lg:flex">
@@ -229,13 +242,14 @@ export function PanchayatHeader({
                         key={person.roleText}
                         className="flex items-center gap-2 rounded-xl border border-[#E2E8F0] bg-white/95 px-2.5 py-1 shadow-2xs"
                       >
-                        <img
-                          src={resolvePublicMediaUrl(person.photoUrl) || userPlaceholder}
+                        <NameInitialsAvatar
+                          name={person.fullName || person.roleText}
+                          gender={person.gender}
+                          photoUrl={person.photoUrl}
                           alt={person.fullName || person.roleText}
-                          onError={(e) => {
-                            e.currentTarget.src = userPlaceholder;
-                          }}
-                          className={`h-9 w-9 shrink-0 rounded-full object-cover ring-2 xl:h-10 xl:w-10 ${person.ringClass}`}
+                          className="h-9 w-9 rounded-full xl:h-10 xl:w-10"
+                          ringClassName={`ring-2 ${person.ringClass}`}
+                          textClassName="text-xs"
                         />
                         <div className="leading-tight">
                           <p className="max-w-[9.5rem] whitespace-normal break-words text-[11px] font-bold text-[#1E293B] xl:max-w-[11rem]">
@@ -252,12 +266,13 @@ export function PanchayatHeader({
             </div>
           </div>
         </div>
+        <FestivalGreetingBanner theme={theme} isTelugu={isTelugu} />
       </header>
 
       {/* Desktop Sticky Horizontal Menu Bar (Full-Width, Sticks Alone at Top on lg+ screens) */}
       <nav
         aria-label="Village portal navigation"
-        className="hidden sticky top-0 z-40 border-b border-emerald-950/20 bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] text-white shadow-sm lg:block"
+        className={`hidden sticky top-0 z-40 border-b text-white shadow-sm transition-colors duration-500 lg:block ${theme.navBgClass}`}
       >
         <div
           ref={dropdownRef}
@@ -285,8 +300,8 @@ export function PanchayatHeader({
                     }
                     className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
                       isActive || isDropdownOpen
-                        ? 'bg-[#F59E0B] text-[#14532D] font-bold shadow-sm'
-                        : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                        ? theme.navActiveClass
+                        : theme.navTextClass
                     }`}
                   >
                     <span>{t(item.label)}</span>
@@ -337,8 +352,8 @@ export function PanchayatHeader({
                 onClick={() => handleDesktopNavItem(item)}
                 className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-200 whitespace-nowrap ${
                   isActive
-                    ? 'bg-[#F59E0B] text-[#14532D] font-bold shadow-sm'
-                    : 'text-emerald-50 hover:bg-white/15 hover:text-white'
+                    ? theme.navActiveClass
+                    : theme.navTextClass
                 }`}
               >
                 {t(item.label)}

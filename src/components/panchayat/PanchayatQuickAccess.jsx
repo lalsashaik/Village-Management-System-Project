@@ -12,36 +12,13 @@ import {
   HeartHandshake,
   ArrowRight,
   Clock,
+  Presentation,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { SectionTitle } from '../common/SectionTitle';
 import { Reveal } from '../common/Reveal';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { scrollToSection } from '../../utils/scrollUtils';
-
-function BannerDisplayIllustration({ className = 'h-5 w-5' }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect x="3" y="4" width="18" height="11" rx="2" />
-      <path d="M7 8h6" />
-      <path d="M7 11.5h4" />
-      <circle cx="16.5" cy="9.5" r="1.5" />
-      <path d="M7 15v5" />
-      <path d="M17 15v5" />
-      <path d="M5 20h4" />
-      <path d="M15 20h4" />
-    </svg>
-  );
-}
 
 const QUICK_ACCESS_CARDS = [
   {
@@ -151,7 +128,7 @@ const QUICK_ACCESS_CARDS = [
     title: 'Banner Display Request',
     description:
       'Apply for cloth or bio-degradable banner & advertisement display permission in village main centers.',
-    icon: BannerDisplayIllustration,
+    icon: Presentation,
     actionType: 'portal-subroute',
     subRoute: '/services?tab=advertisement_permission',
     available: true,
@@ -231,11 +208,11 @@ export function PanchayatQuickAccess({
                     handleCardAction(card);
                   }
                 }}
-                className="group flex h-full flex-col items-center justify-center rounded-2xl border border-[#E2E8F0] bg-white p-3.5 text-center shadow-xs transition-all duration-300 hover:-translate-y-1 hover:border-[#166534]/35 hover:shadow-lg sm:items-stretch sm:justify-between sm:p-5 sm:text-left cursor-pointer"
+                className="vms-card-pro group flex h-full flex-col items-center justify-center rounded-2xl border border-[#E2E8F0] bg-white/95 p-3.5 text-center shadow-xs backdrop-blur-xs hover:border-[#166534]/40 sm:items-stretch sm:justify-between sm:p-5 sm:text-left cursor-pointer"
               >
                 <div className="flex flex-col items-center sm:block">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] transition-colors group-hover:bg-[#166534] group-hover:text-white sm:h-11 sm:w-11">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100/70 text-[#166534] ring-1 ring-emerald-200/70 transition-all duration-200 group-hover:scale-105 group-hover:from-[#14532D] group-hover:to-[#166534] group-hover:text-white group-hover:ring-transparent sm:h-11 sm:w-11">
                       <IconComp className="h-5 w-5" aria-hidden="true" />
                     </div>
                     {showComingSoonBadge && (

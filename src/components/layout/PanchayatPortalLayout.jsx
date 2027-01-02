@@ -1,9 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { AlertCircle, Compass, RefreshCw, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Briefcase,
+  Building2,
+  Compass,
+  Home,
+  Megaphone,
+  Menu,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { AndhraVillageBackdrop } from '../gateway/AndhraVillageBackdrop';
 import { PanchayatHeader } from '../panchayat/PanchayatHeader';
-import { PanchayatSidebar } from '../panchayat/PanchayatSidebar';
+import { PanchayatSidebar, resolvePanchayatNavId } from '../panchayat/PanchayatSidebar';
+import { PopupOverlayNotice } from '../panchayat/PopupOverlayNotice';
 import { PublicFooter } from './PublicFooter';
 import { Loading } from '../common/Loading';
 import { Button } from '../common/Button';
@@ -12,6 +24,7 @@ import { usePanchayatPortal } from '../../hooks/usePanchayatPortal';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { clearSavedLocationStorage } from '../../hooks/useLocationSelection';
 import { useHistoryScrollRestoration } from '../../utils/scrollHistory';
+import { useSiteAppearance } from '../../hooks/useSiteAppearance';
 
 /**
  * Persistent shell for all Village/Panchayat portal subroutes:
@@ -28,6 +41,7 @@ export function PanchayatPortalLayout() {
   const [routeTransitioning, setRouteTransitioning] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const prevPathRef = useRef(location.pathname);
+  const routeTimerRef = useRef(null);
   const { t } = useAutoTranslate();
 
   const { loading, error, isInvalidLocation, data, reload } = usePanchayatPortal(
@@ -36,20 +50,32 @@ export function PanchayatPortalLayout() {
     panchayatId
   );
 
+  const { theme, siteAppearance: liveAppearance, popupBanner } = useSiteAppearance({
+    districtId,
+    mandalId,
+    panchayatId,
+  });
+
   useHistoryScrollRestoration({ isBusy: loading || routeTransitioning });
 
   useEffect(() => {
     setMobileSidebarOpen(false);
-    let timer;
     if (prevPathRef.current !== location.pathname) {
       prevPathRef.current = location.pathname;
+      if (routeTimerRef.current) clearTimeout(routeTimerRef.current);
       setRouteTransitioning(true);
-      timer = setTimeout(() => setRouteTransitioning(false), 240);
+      routeTimerRef.current = setTimeout(() => {
+        setRouteTransitioning(false);
+        routeTimerRef.current = null;
+      }, 200);
     }
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    return () => {
+      if (routeTimerRef.current) clearTimeout(routeTimerRef.current);
+    };
+  }, []);
 
   const portalBaseUrl = `/public/${encodeURIComponent(
     districtId || ''
@@ -62,9 +88,11 @@ export function PanchayatPortalLayout() {
 
   const locationContext = data?.locationContext || {};
 
+  const resolvedSiteAppearance = liveAppearance || data?.siteAppearance;
+
   return (
     <div className="relative flex min-h-screen flex-col text-[#1E293B]">
-      <AndhraVillageBackdrop />
+      <AndhraVillageBackdrop theme={theme} />
 
       <a
         href="#panchayat-main-content"
@@ -78,6 +106,7 @@ export function PanchayatPortalLayout() {
         mandal={locationContext.mandal}
         panchayat={locationContext.panchayat}
         portalBaseUrl={portalBaseUrl}
+        siteAppearance={resolvedSiteAppearance}
         onChangeLocation={handleChangeLocation}
         onSelectUpcomingSection={(title) =>
           setModuleModal({
@@ -93,6 +122,7 @@ export function PanchayatPortalLayout() {
         mandal={locationContext.mandal}
         panchayat={locationContext.panchayat}
         portalBaseUrl={portalBaseUrl}
+        theme={theme}
         onChangeLocation={handleChangeLocation}
         onSelectUpcomingSection={(title) =>
           setModuleModal({
@@ -155,6 +185,7 @@ export function PanchayatPortalLayout() {
                 mandal: locationContext.mandal,
                 panchayat: locationContext.panchayat,
                 portalBaseUrl,
+                theme,
                 reload,
                 handleChangeLocation,
                 openUpcomingModal: setModuleModal,
@@ -164,19 +195,74 @@ export function PanchayatPortalLayout() {
         )}
       </main>
 
-      <div className="relative z-10">
-        <PublicFooter portalBaseUrl={portalBaseUrl} />
+      <div className="relative z-10 pb-16 lg:pb-0">
+        <PublicFooter portalBaseUrl={portalBaseUrl} theme={theme} />
       </div>
 
-      <ScrollToTopButton />
+      {/* Flagship Mobile Bottom Quick Navigation Dock (< lg) */}
+      <nav
+        aria-label="Mobile quick actions"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/85 bg-white/92 backdrop-blur-xl shadow-[0_-6px_24px_rgba(15,23,42,0.08)] lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="grid grid-cols-5 items-stretch px-1 py-1">
+          {[
+            { id: 'home', label: t('Home'), icon: Home, suffix: '' },
+            { id: 'services', label: t('Services'), icon: Briefcase, suffix: '/services' },
+            { id: 'announcements', label: t('Notices'), icon: Megaphone, suffix: '/announcements' },
+            { id: 'facilities', label: t('Facilities'), icon: Building2, suffix: '/facilities' },
+          ].map((dockItem) => {
+            const DockIcon = dockItem.icon;
+            const currentId = resolvePanchayatNavId(location.pathname);
+            const isDockActive = !mobileSidebarOpen && currentId === dockItem.id;
+            return (
+              <button
+                key={dockItem.id}
+                type="button"
+                onClick={() => navigate(`${portalBaseUrl}${dockItem.suffix}`)}
+                className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                  isDockActive ? 'text-[#14532D]' : 'text-[#64748B] hover:text-[#1E293B]'
+                }`}
+                style={isDockActive ? { color: theme?.primaryHex || '#166534' } : undefined}
+              >
+                {isDockActive && (
+                  <span
+                    className="absolute top-0.5 h-0.5 w-7 rounded-full"
+                    style={{ backgroundColor: theme?.accentHex || '#F59E0B' }}
+                  />
+                )}
+                <DockIcon className="h-[18px] w-[18px]" aria-hidden="true" />
+                <span className="truncate max-w-full">{dockItem.label}</span>
+              </button>
+            );
+          })}
 
-      {moduleModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="upcoming-module-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-controls="panchayat-mobile-sidebar"
+            className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              mobileSidebarOpen ? 'text-[#14532D]' : 'text-[#64748B] hover:text-[#1E293B]'
+            }`}
+          >
+            <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span>{t('Menu')}</span>
+          </button>
+        </div>
+      </nav>
+
+      <ScrollToTopButton bottomOffsetClass="bottom-20 lg:bottom-6" />
+
+      <PopupOverlayNotice banner={popupBanner} />
+
+      {moduleModal &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upcoming-module-title"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+          >
           <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -203,8 +289,9 @@ export function PanchayatPortalLayout() {
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

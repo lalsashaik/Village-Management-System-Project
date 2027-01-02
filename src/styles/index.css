@@ -82,7 +82,7 @@
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -483,7 +483,7 @@
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -533,7 +533,7 @@
 }
 
 .vms-page-enter {
-  animation: vmsPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: vmsPageEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .vms-toast-enter {
@@ -550,6 +550,300 @@
 
 .vms-loader-bar {
   animation: vmsLoaderSweep 1.15s ease-in-out infinite;
+}
+
+@keyframes vmsFestFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(6px, -8px, 0) rotate(5deg);
+  }
+}
+
+@keyframes vmsFestKite {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-8deg);
+  }
+  33% {
+    transform: translate3d(10px, -7px, 0) rotate(6deg);
+  }
+  66% {
+    transform: translate3d(-6px, -3px, 0) rotate(-3deg);
+  }
+}
+
+@keyframes vmsFestFirework {
+  0% {
+    opacity: 0;
+    transform: scale(0.35) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.1) rotate(18deg);
+  }
+  75% {
+    opacity: 0.75;
+    transform: scale(1.25) rotate(36deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.45) rotate(50deg);
+  }
+}
+
+@keyframes vmsFestConfetti {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10px, 34px, 0) rotate(190deg);
+  }
+}
+
+@keyframes vmsFestSway {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes vmsFestTwinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes vmsFestSnow {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.1;
+    transform: translate3d(6px, 22px, 0);
+  }
+}
+
+@keyframes vmsFestSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.vms-fest-float {
+  animation: vmsFestFloat 3.6s ease-in-out infinite;
+}
+
+.vms-fest-kite {
+  animation: vmsFestKite 4.4s ease-in-out infinite;
+}
+
+.vms-fest-firework {
+  animation: vmsFestFirework 2.9s ease-in-out infinite;
+}
+
+.vms-fest-confetti {
+  animation: vmsFestConfetti 3.8s linear infinite;
+}
+
+.vms-fest-sway {
+  transform-origin: top center;
+  animation: vmsFestSway 3s ease-in-out infinite;
+}
+
+.vms-fest-twinkle {
+  animation: vmsFestTwinkle 2.1s ease-in-out infinite;
+}
+
+@keyframes vmsFestSteam {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.85);
+  }
+  45% {
+    opacity: 0.78;
+    transform: translate3d(3px, -4px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-2px, -14px, 0) scale(1.12);
+  }
+}
+
+@keyframes vmsFestFlame {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.14);
+  }
+}
+
+@keyframes vmsFestSnowSpin {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) rotate(0deg);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  80% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(12px, 34px, 0) rotate(120deg);
+  }
+}
+
+@keyframes vmsFestFlypast {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: translate3d(-6px, 2px, 0);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(8px, -3px, 0);
+  }
+}
+
+@keyframes vmsFestRocket {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.9);
+  }
+  20% {
+    opacity: 0.95;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(10px, -28px, 0) scale(1.06);
+  }
+}
+
+@keyframes vmsFestSparkler {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scaleY(0.85) scaleX(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.16) scaleX(1.06);
+  }
+}
+
+@keyframes vmsFestSpinFast {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes vmsFestShimmer {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes vmsFestHalo {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+.vms-fest-shimmer {
+  animation: vmsFestShimmer 7s linear infinite;
+}
+
+.vms-fest-halo {
+  animation: vmsFestHalo 3.2s ease-in-out infinite;
+}
+
+.vms-card-pro {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 240ms ease;
+}
+
+.vms-card-pro:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 18px 36px -14px rgba(15, 23, 42, 0.14);
+}
+
+.vms-fest-snow {
+  animation: vmsFestSnowSpin 4.2s ease-in-out infinite;
+}
+
+.vms-fest-spin {
+  animation: vmsFestSpin 24s linear infinite;
+}
+
+.vms-fest-spin-fast {
+  animation: vmsFestSpinFast 4.2s linear infinite;
+}
+
+.vms-fest-steam {
+  animation: vmsFestSteam 3s ease-in-out infinite;
+}
+
+.vms-fest-flame {
+  transform-origin: center;
+  animation: vmsFestFlame 1.9s ease-in-out infinite;
+}
+
+.vms-fest-flypast {
+  animation: vmsFestFlypast 4.8s ease-in-out infinite;
+}
+
+.vms-fest-rocket {
+  animation: vmsFestRocket 3.4s ease-out infinite;
+}
+
+.vms-fest-sparkler {
+  transform-origin: bottom center;
+  animation: vmsFestSparkler 1.3s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -583,7 +877,23 @@
   .vms-animate-node-pulse,
   .vms-animate-map-float,
   .vms-animate-marquee,
-  .vms-animate-kenburns {
+  .vms-animate-kenburns,
+  .vms-fest-float,
+  .vms-fest-kite,
+  .vms-fest-firework,
+  .vms-fest-confetti,
+  .vms-fest-sway,
+  .vms-fest-twinkle,
+  .vms-fest-snow,
+  .vms-fest-spin,
+  .vms-fest-spin-fast,
+  .vms-fest-steam,
+  .vms-fest-flame,
+  .vms-fest-flypast,
+  .vms-fest-rocket,
+  .vms-fest-sparkler,
+  .vms-fest-shimmer,
+  .vms-fest-halo {
     animation: none !important;
     transition: none !important;
   }

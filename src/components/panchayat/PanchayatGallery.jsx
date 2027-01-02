@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowRight, Image as ImageIcon, Maximize2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import fallbackVillageHero from '../../assets/images/village-hero.svg';
 import { SectionTitle } from '../common/SectionTitle';
 import { Button } from '../common/Button';
 import { Reveal } from '../common/Reveal';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
+
+const FALLBACK_GALLERY_URL = '/festivals/classic.webp';
 
 /**
  * Homepage Photo Highlights Section:
@@ -82,7 +84,7 @@ export function PanchayatGallery({ images = [], panchayatName, portalBaseUrl = '
                   <img
                     src={
                       failedImages[img.imageId || idx]
-                        ? fallbackVillageHero
+                        ? FALLBACK_GALLERY_URL
                         : resolvePublicMediaUrl(img.imageUrl, img.driveFileId)
                     }
                     alt={t(img.title, img.titleTe)}
@@ -116,13 +118,14 @@ export function PanchayatGallery({ images = [], panchayatName, portalBaseUrl = '
         )}
       </div>
 
-      {selectedPhoto && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
-          onClick={() => setSelectedPhoto(null)}
-        >
+      {selectedPhoto &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 p-4"
+            onClick={() => setSelectedPhoto(null)}
+          >
           <button
             type="button"
             onClick={() => setSelectedPhoto(null)}
@@ -158,8 +161,9 @@ export function PanchayatGallery({ images = [], panchayatName, portalBaseUrl = '
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </section>
   );
 }

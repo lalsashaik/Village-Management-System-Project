@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { Mail, Phone, MapPin, Clock, X } from 'lucide-react';
 import { Logo } from '../common/Logo';
 import { appConfig } from '../../config/appConfig';
 import { FOOTER_QUICK_LINKS, FOOTER_PUBLIC_INFO_LINKS } from '../../data/navigationData';
 import { readSavedLocation } from '../../hooks/useLocationSelection';
+import { FESTIVAL_THEMES } from '../../config/festivalThemes';
 
-export function PublicFooter({ portalBaseUrl = '' }) {
+export function PublicFooter({ portalBaseUrl = '', theme = FESTIVAL_THEMES.classic }) {
   const [policyModal, setPolicyModal] = useState(null);
   const params = useParams();
   const saved = !portalBaseUrl && !(params.districtId && params.mandalId && params.panchayatId) ? readSavedLocation() : null;
@@ -31,7 +33,7 @@ export function PublicFooter({ portalBaseUrl = '' }) {
   };
 
   return (
-    <footer className="bg-[#14532D] text-emerald-50">
+    <footer className={`transition-colors duration-500 ${theme?.footerBgClass || 'bg-[#14532D] text-emerald-50'}`}>
       <div className="mx-auto max-w-[1440px] px-3 py-10 sm:px-5 lg:px-6 lg:py-12">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand Column: Single AP Logo + Mana Ooru */}
@@ -140,13 +142,14 @@ export function PublicFooter({ portalBaseUrl = '' }) {
       </div>
 
       {/* Accessible Modal for Privacy Policy & Terms */}
-      {policyModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="policy-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
+      {policyModal &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="policy-modal-title"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+          >
           <div className="w-full max-w-lg rounded-2xl border border-[#E2E8F0] bg-white p-6 text-[#1E293B] shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -206,8 +209,9 @@ export function PublicFooter({ portalBaseUrl = '' }) {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </footer>
   );
 }

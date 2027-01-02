@@ -23,6 +23,8 @@ import apLogo from '../../assets/images/aplogo.png';
 import { LanguageSelector } from '../navigation/LanguageSelector';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { scrollToSection } from '../../utils/scrollUtils';
+import { FESTIVAL_THEMES } from '../../config/festivalThemes';
+import { FestivalThemeDecor } from './FestivalThemeDecor';
 
 export const PANCHAYAT_NAV_ITEMS = [
   { id: 'home', label: 'Home', targetSection: 'panchayat-hero', routeSuffix: '', icon: Home, implemented: true },
@@ -82,6 +84,7 @@ export function PanchayatSidebar({
   mandal,
   panchayat,
   portalBaseUrl,
+  theme = FESTIVAL_THEMES.classic,
   onChangeLocation,
   onSelectUpcomingSection,
   mobileOpen = false,
@@ -159,7 +162,7 @@ export function PanchayatSidebar({
       <div
         aria-hidden="true"
         onClick={() => onCloseMobile?.()}
-        className="fixed inset-0 z-0 bg-slate-950/60 backdrop-blur-xs"
+        className="fixed inset-0 z-0 bg-slate-950/60"
       />
 
       <aside
@@ -167,8 +170,9 @@ export function PanchayatSidebar({
         className="relative z-10 flex h-full w-[19rem] max-w-[85vw] flex-col overflow-hidden rounded-r-3xl bg-[#F8FAFC] shadow-2xl"
       >
         {/* Modern Hero Brand Header */}
-        <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#0F3D21] via-[#14532D] to-[#166534] px-4 pb-4 pt-4 text-white">
-          <div className="flex items-start justify-between gap-2">
+        <div className={`relative shrink-0 overflow-hidden px-4 pb-4 pt-4 text-white transition-colors duration-500 ${theme?.navBgClass || 'bg-gradient-to-br from-[#0F3D21] via-[#14532D] to-[#166534]'}`}>
+          <FestivalThemeDecor theme={theme} variant="header" />
+          <div className="relative z-10 flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/95 p-1 shadow-sm">
                 <img src={apLogo} alt="AP Logo" className="h-full w-full object-contain" />

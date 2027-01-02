@@ -15,8 +15,13 @@ import { PanchayatDropdown } from './PanchayatDropdown';
 import { LocationSummary } from './LocationSummary';
 import { Button } from '../common/Button';
 import { PortalTransitionOverlay } from '../common/PortalTransitionOverlay';
+import { FESTIVAL_THEMES } from '../../config/festivalThemes';
 
-export function LocationSelector({ showSummaryCard = true, variant = 'default' }) {
+export function LocationSelector({
+  showSummaryCard = true,
+  variant = 'default',
+  theme = FESTIVAL_THEMES.classic,
+}) {
   const navigate = useNavigate();
   const [isValidating, setIsValidating] = useState(false);
   const [transitionTarget, setTransitionTarget] = useState(null);
@@ -95,7 +100,7 @@ export function LocationSelector({ showSummaryCard = true, variant = 'default' }
       <div
         className={`rounded-3xl border transition-all duration-300 ${
           isGateway
-            ? 'border-white/90 bg-white/88 p-4 shadow-2xl shadow-emerald-950/10 backdrop-blur-xl sm:p-6'
+            ? `p-4 backdrop-blur-xl sm:p-6 ${theme?.gatewayCardClass || 'border-white/90 bg-white/88 shadow-2xl shadow-emerald-950/10'}`
             : 'border-[#E2E8F0] bg-white p-5 shadow-sm sm:p-8'
         }`}
       >
@@ -154,6 +159,7 @@ export function LocationSelector({ showSummaryCard = true, variant = 'default' }
               rightIcon={ArrowRight}
               onClick={handleEnterPortal}
               disabled={isValidating}
+              className={theme?.primaryBtnClass || ''}
             >
               Open Saved Portal
             </Button>
@@ -225,7 +231,7 @@ export function LocationSelector({ showSummaryCard = true, variant = 'default' }
             onClick={handleEnterPortal}
             className={
               canEnterPortal
-                ? 'shadow-lg shadow-[#166534]/20 transition-transform duration-200 hover:-translate-y-0.5'
+                ? `shadow-lg transition-transform duration-200 hover:-translate-y-0.5 ${theme?.primaryBtnClass || ''}`
                 : ''
             }
           >

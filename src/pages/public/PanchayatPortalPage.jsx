@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useOutletContext } from 'react-router-dom';
 import { X, Building2 } from 'lucide-react';
 import { PanchayatHero } from '../../components/panchayat/PanchayatHero';
@@ -10,7 +11,7 @@ import { Button } from '../../components/common/Button';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 
 export function PanchayatPortalPage() {
-  const { data, portalBaseUrl, openUpcomingModal } = useOutletContext();
+  const { data, portalBaseUrl, openUpcomingModal, theme } = useOutletContext();
   const [facilitiesModalOpen, setFacilitiesModalOpen] = useState(false);
   const { t } = useAutoTranslate();
 
@@ -49,6 +50,7 @@ export function PanchayatPortalPage() {
         gallery={gallery}
         notifications={notifications}
         portalBaseUrl={portalBaseUrl}
+        theme={theme}
       />
 
       {/* 2. Directly Below Scrolling Message: Latest Announcements (Left) + Key Highlights & Reminders (Right) */}
@@ -94,13 +96,14 @@ export function PanchayatPortalPage() {
       />
 
       {/* Published Facilities Modal when facilities exist in RTDB */}
-      {facilitiesModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="facilities-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
+      {facilitiesModalOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="facilities-modal-title"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+          >
           <div className="w-full max-w-xl rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -158,8 +161,9 @@ export function PanchayatPortalPage() {
               </Button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

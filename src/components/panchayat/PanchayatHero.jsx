@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import apLogo from '../../assets/images/aplogo.png';
-import fallbackVillageHero from '../../assets/images/village-hero.svg';
+import { FESTIVAL_THEMES } from '../../config/festivalThemes';
 import { Button } from '../common/Button';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { scrollToSection } from '../../utils/scrollUtils';
@@ -34,9 +34,11 @@ export function PanchayatHero({
   gallery = [],
   notifications = [],
   portalBaseUrl,
+  theme = FESTIVAL_THEMES.classic,
 }) {
   const navigate = useNavigate();
   const { t, isTelugu } = useAutoTranslate();
+  const fallbackSlideUrl = theme?.artworkUrl || '/festivals/classic.webp';
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
@@ -65,12 +67,12 @@ export function PanchayatHero({
     return [
       {
         imageId: 'fallback-village',
-        imageUrl: fallbackVillageHero,
+        imageUrl: fallbackSlideUrl,
         title: `${panchayat?.panchayatName || 'Mana Ooru'} — Andhra Pradesh`,
         category: 'Mana Ooru',
       },
     ];
-  }, [gallery, profile?.coverImage, profile?.welcomeTitle, panchayat?.panchayatName]);
+  }, [gallery, profile?.coverImage, profile?.welcomeTitle, panchayat?.panchayatName, fallbackSlideUrl]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -116,10 +118,10 @@ export function PanchayatHero({
   );
   const currentSrc =
     failStage === 2
-      ? fallbackVillageHero
+      ? fallbackSlideUrl
       : failStage === 1 && thumbFallbackSrc
       ? thumbFallbackSrc
-      : primarySlideSrc || fallbackVillageHero;
+      : primarySlideSrc || fallbackSlideUrl;
 
   const slideScope = String(currentSlide?.scopeLevel || '').toLowerCase();
   const slideCatLower = String(currentSlide?.category || '').toLowerCase();
@@ -222,11 +224,13 @@ export function PanchayatHero({
 
   const renderTickerRibbon = (wrapperClassName = '') => (
     <div
-      className={`relative border-y border-emerald-950/20 bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D] py-2 text-white ${wrapperClassName}`}
+      className={`relative border-y border-black/15 py-2 text-white shadow-xs transition-colors duration-500 ${
+        theme?.navBgClass || 'bg-gradient-to-r from-[#14532D] via-[#166534] to-[#14532D]'
+      } ${wrapperClassName}`}
     >
       <div className="mx-auto flex max-w-[1440px] items-center px-3 sm:px-5 lg:px-6">
         <div className="relative flex-1 overflow-hidden">
-          <div className="vms-animate-marquee items-center text-xs font-semibold tracking-wide text-emerald-50 sm:text-sm">
+          <div className="vms-animate-marquee items-center text-xs font-semibold tracking-wide text-white/95 sm:text-sm">
             {[0, 1].map((dupIdx) => (
               <div
                 key={dupIdx}
@@ -235,7 +239,10 @@ export function PanchayatHero({
               >
                 {tickerItems.map((msg, idx) => (
                   <span key={`${dupIdx}-${idx}`} className="inline-flex items-center gap-2 whitespace-nowrap">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: theme?.accentHex || '#F59E0B' }}
+                    />
                     <span>{msg}</span>
                   </span>
                 ))}

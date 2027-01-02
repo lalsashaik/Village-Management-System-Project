@@ -6,13 +6,20 @@ import { MainNavigation } from '../navigation/MainNavigation';
 import { LanguageSelector } from '../navigation/LanguageSelector';
 import { MobileNavigation } from './MobileNavigation';
 import { appConfig } from '../../config/appConfig';
+import { useSiteAppearance } from '../../hooks/useSiteAppearance';
+import { useAutoTranslate } from '../../hooks/useAutoTranslate';
+import { FestivalGreetingBanner, FestivalThemeDecor } from '../panchayat/FestivalThemeDecor';
 
 export function PublicHeader() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { theme } = useSiteAppearance();
+  const { isTelugu } = useAutoTranslate();
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+    <header className={`relative sticky top-0 z-40 border-b border-[#E2E8F0] backdrop-blur-md transition-colors duration-500 ${theme.headerBgClass}`}>
+      <div aria-hidden="true" className={`h-1.5 w-full ${theme.topStripeClass}`} />
+      <div className="relative mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
+        <FestivalThemeDecor theme={theme} variant="header" />
         {/* Left Section: Single Main Logo (aplogo.png) + Mana Ooru Title */}
         <div className="shrink-0">
           <Logo
@@ -70,6 +77,7 @@ export function PublicHeader() {
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
       />
+      <FestivalGreetingBanner theme={theme} isTelugu={isTelugu} />
     </header>
   );
 }

@@ -10,7 +10,13 @@ const STORAGE_KEY = 'vms_ap_selected_location_v1';
 
 export function readSavedLocation() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    // Wipe legacy persistent localStorage entry so closing the browser never restores old portals
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+  try {
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed?.districtId && parsed?.mandalId && parsed?.panchayatId) {
@@ -21,14 +27,14 @@ export function readSavedLocation() {
       };
     }
   } catch {
-    // Ignore malformed localStorage entries
+    // Ignore malformed sessionStorage entries
   }
   return null;
 }
 
 function saveLocationToStorage(districtId, mandalId, panchayatId) {
   try {
-    window.localStorage.setItem(
+    window.sessionStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ districtId, mandalId, panchayatId })
     );
@@ -39,6 +45,7 @@ function saveLocationToStorage(districtId, mandalId, panchayatId) {
 
 export function clearSavedLocationStorage() {
   try {
+    window.sessionStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
     // Ignore
@@ -47,7 +54,7 @@ export function clearSavedLocationStorage() {
 
 /**
  * Manages asynchronous Firebase-backed District -> Mandal -> Panchayat selection,
- * loading/error states, and localStorage restoration with Firebase validation.
+ * loading/error states, and active-session restoration (cleared when browser closes).
  */
 export function useLocationSelection() {
   const [districts, setDistricts] = useState([]);

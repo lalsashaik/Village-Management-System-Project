@@ -472,6 +472,35 @@ export function getSectionHubConfig(tabId, employee) {
     };
   }
 
+  if (tabId === 'staff_profiles') {
+    return {
+      title: 'Public Staff Profiles Management',
+      subtitle:
+        'Add, edit, or update Panchayat Staff and Sachivalayam (Village Secretariat) staff profiles displayed publicly on the Staff Profiles page.',
+      icon: Users,
+      cards: [
+        {
+          key: 'panchayat_staff',
+          title: 'Panchayat Staff Profiles',
+          description:
+            'Manage Bill Collectors, Green Ambassadors, Data Entry Operators & Gram Panchayat operational staff.',
+          icon: Users,
+          badge: 'Public Staff Profiles',
+          props: { initialLevel: 'panchayat_staff' },
+        },
+        {
+          key: 'sachivalayam_staff',
+          title: 'Sachivalayam Staff Profiles',
+          description:
+            'Manage Village Secretariat functionaries (Panchayat Secretary, Digital Assistant, VRO, ANM, Welfare & Agriculture staff).',
+          icon: Building2,
+          badge: 'Public Staff Profiles',
+          props: { initialLevel: 'sachivalayam_staff' },
+        },
+      ],
+    };
+  }
+
   if (tabId === 'modules') {
     const allowedDepts = roleDef?.allowedDepartments;
     const deptSet = Array.isArray(allowedDepts) && allowedDepts.length > 0

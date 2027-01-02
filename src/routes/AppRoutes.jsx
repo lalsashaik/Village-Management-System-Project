@@ -81,6 +81,8 @@ export function AppRoutes() {
       <Route path="/portal/login" element={<EmployeeLoginPage />} />
       <Route path="/portal/dashboard" element={<EmployeeDrivePage initialTab="dashboard" />} />
       <Route path="/portal/homepage-management" element={<EmployeeDrivePage initialTab="web_management" />} />
+      <Route path="/portal/site-appearance" element={<EmployeeDrivePage initialTab="site_appearance" />} />
+      <Route path="/portal/popup-banner" element={<EmployeeDrivePage initialTab="popup_notice" />} />
       <Route path="/portal/web-management" element={<Navigate to="/portal/homepage-management" replace />} />
       <Route path="/portal/services" element={<EmployeeDrivePage initialTab="certificates" />} />
       <Route path="/portal/certificates" element={<EmployeeDrivePage initialTab="certificates" />} />
@@ -89,6 +91,7 @@ export function AppRoutes() {
       <Route path="/portal/announcements-news" element={<EmployeeDrivePage initialTab="announcements_news" />} />
       <Route path="/portal/events" element={<EmployeeDrivePage initialTab="events" />} />
       <Route path="/portal/administration-management" element={<EmployeeDrivePage initialTab="admin" />} />
+      <Route path="/portal/staff-profiles" element={<EmployeeDrivePage initialTab="staff_profiles" />} />
       <Route path="/portal/facilities" element={<EmployeeDrivePage initialTab="facilities" />} />
       <Route path="/portal/citizen-village-data" element={<EmployeeDrivePage initialTab="modules" />} />
       <Route path="/portal/employees-transfers" element={<EmployeeDrivePage initialTab="employees" />} />

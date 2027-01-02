@@ -848,7 +848,7 @@ export function FacilitiesManagementPanel({ employee, initialCategory = 'educati
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
             onClick={() => !saving && setModalOpen(false)}
           >
             <div

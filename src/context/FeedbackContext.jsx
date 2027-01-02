@@ -350,7 +350,7 @@ export function FeedbackProvider({ children }) {
           role="status"
           aria-live="assertive"
           aria-label={currentLoadingLabel}
-          className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[10050] flex items-center justify-center bg-slate-950/45 p-4"
         >
           <div className="vms-animate-scale-in flex flex-col items-center gap-3.5 rounded-3xl border border-emerald-900/15 bg-white/95 px-8 py-6 shadow-2xl">
             <div className="relative flex h-24 w-24 items-center justify-center">

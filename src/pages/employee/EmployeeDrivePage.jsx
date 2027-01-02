@@ -30,6 +30,7 @@ import { CentralModulesPanel } from '../../components/employee/CentralModulesPan
 import { ReportsExportPanel } from '../../components/employee/ReportsExportPanel';
 import { EmployeeProfileSettings } from '../../components/employee/EmployeeProfileSettings';
 import { WebManagementPanel } from '../../components/employee/WebManagementPanel';
+import { PopupBannerPanel } from '../../components/employee/PopupBannerPanel';
 import { FacilitiesManagementPanel } from '../../components/employee/FacilitiesManagementPanel';
 import {
   SectionSubMenuHub,
@@ -40,6 +41,8 @@ import { getSectionHubConfig } from '../../components/employee/employeeHubConfig
 export const EMPLOYEE_TAB_TO_ROUTE = {
   dashboard: '/portal/dashboard',
   web_management: '/portal/homepage-management',
+  site_appearance: '/portal/site-appearance',
+  popup_notice: '/portal/popup-banner',
   certificates: '/portal/services',
   verification: '/portal/verifications',
   mapping: '/portal/location-mapping',
@@ -48,6 +51,7 @@ export const EMPLOYEE_TAB_TO_ROUTE = {
   news: '/portal/notifications',
   events: '/portal/events',
   admin: '/portal/administration-management',
+  staff_profiles: '/portal/staff-profiles',
   facilities: '/portal/facilities',
   modules: '/portal/citizen-village-data',
   employees: '/portal/employees-transfers',
@@ -73,6 +77,9 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const mainScrollRef = useRef(null);
   const viewScrollMapRef = useRef(new Map());
+  const navigationTypeRef = useRef(navigationType);
+  navigationTypeRef.current = navigationType;
+  const transitionTimerRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState(initialTab);
   const [activeSubCard, setActiveSubCard] = useState(null);
@@ -151,6 +158,7 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
   }, [activeTab, searchParams, employee]);
 
   useEffect(() => {
+    if (employee?.role === 'super_admin') return;
     const allowed = employee?.roleDef?.allowedModules;
     if (Array.isArray(allowed) && allowed.length > 0 && !allowed.includes(activeTab)) {
       navigate('/portal/dashboard', { replace: true });
@@ -177,22 +185,29 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
         viewScrollMapRef.current.set(prevViewKeyRef.current, mainScrollRef.current.scrollTop || 0);
       }
       prevViewKeyRef.current = viewKey;
+      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
       setSectionTransitioning(true);
-      const targetTop = navigationType === 'POP' ? viewScrollMapRef.current.get(viewKey) || 0 : 0;
+      const targetTop = navigationTypeRef.current === 'POP' ? viewScrollMapRef.current.get(viewKey) || 0 : 0;
       const syncScroll = () => applyScrollPosition(targetTop, mainScrollRef.current);
       syncScroll();
       const raf = window.requestAnimationFrame(syncScroll);
-      const timer = setTimeout(() => {
+      transitionTimerRef.current = setTimeout(() => {
         setSectionTransitioning(false);
+        transitionTimerRef.current = null;
         applyScrollPosition(targetTop, mainScrollRef.current);
-      }, 240);
+      }, 180);
       return () => {
         window.cancelAnimationFrame(raf);
-        clearTimeout(timer);
       };
     }
     return undefined;
-  }, [activeTab, activeSubCard?.key, activeLeafCard?.key, navigationType]);
+  }, [activeTab, activeSubCard?.key, activeLeafCard?.key]);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current);
+    };
+  }, []);
 
   // Surface OAuth callback status message from URL params
   useEffect(() => {
@@ -523,6 +538,22 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                         />
                       )}
 
+                      {activeTab === 'site_appearance' && employee?.role === 'super_admin' && (
+                        <WebManagementPanel
+                          key="site_appearance_direct"
+                          employee={employee}
+                          initialSection="site_appearance"
+                          directAppearanceOnly
+                        />
+                      )}
+
+                      {activeTab === 'popup_notice' && (
+                        <PopupBannerPanel
+                          key="popup_notice_direct"
+                          employee={employee}
+                        />
+                      )}
+
                       {activeTab === 'certificates' && (
                         <CertificateManagementPanel
                           key={panelKey}
@@ -610,6 +641,15 @@ export function EmployeeDrivePage({ initialTab = 'dashboard' }) {
                         <AdministrationPanel
                           key={activeSubCard?.key || 'adm'}
                           employee={employee}
+                          {...subProps}
+                        />
+                      )}
+
+                      {activeTab === 'staff_profiles' && (
+                        <AdministrationPanel
+                          key={activeSubCard?.key || 'staff_prof'}
+                          employee={employee}
+                          allowedLevelKeys={['panchayat_staff', 'sachivalayam_staff']}
                           {...subProps}
                         />
                       )}

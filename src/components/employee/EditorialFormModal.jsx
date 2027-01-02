@@ -505,7 +505,7 @@ export function EditorialFormModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4 sm:p-6 backdrop-blur-xs"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={`${isEdit ? 'Edit' : 'Broadcast'} ${moduleLabel}`}

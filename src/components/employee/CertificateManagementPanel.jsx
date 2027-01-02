@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowRight,
@@ -1284,12 +1285,13 @@ export function CertificateManagementPanel({
       )}
 
       {/* ================= APPLICATION DETAIL & ACTION MODAL ================= */}
-      {(detailLoading || selectedDetail) && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
+      {(detailLoading || selectedDetail) &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+          >
           <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
               <div>
@@ -1666,16 +1668,18 @@ export function CertificateManagementPanel({
               )
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Embedded Document / PDF Preview Modal */}
-      {docPreview && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-xs"
-        >
+      {docPreview &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/75 p-4"
+          >
           <div className="flex h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] px-5 py-3">
               <span className="text-xs font-bold text-[#1E293B] truncate">{docPreview.title}</span>
@@ -1706,16 +1710,18 @@ export function CertificateManagementPanel({
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* Super Admin Certificate Category Editor Modal */}
-      {typeEditor && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-        >
+      {typeEditor &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+          >
           <form
             onSubmit={handleSaveCertType}
             className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4 text-xs"
@@ -1823,8 +1829,9 @@ export function CertificateManagementPanel({
               </Button>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

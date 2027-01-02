@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -11,7 +12,6 @@ import {
   Power,
   RefreshCw,
   Search,
-  UserCheck,
   UserMinus,
   UserPlus,
   Users,
@@ -35,6 +35,7 @@ import {
 } from '../../services/employeeDirectoryApiService';
 import { Button } from '../common/Button';
 import { Loading } from '../common/Loading';
+import { NameInitialsAvatar } from '../common/NameInitialsAvatar';
 
 export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
   const roleDef = employee?.roleDef;
@@ -69,6 +70,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
   const [showRegisterForm, setShowRegisterForm] = useState(false);
   const [regEmail, setRegEmail] = useState('');
   const [regName, setRegName] = useState('');
+  const [regGender, setRegGender] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regMobile, setRegMobile] = useState('');
   const [regDesignation, setRegDesignation] = useState('');
@@ -81,6 +83,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
   const [editingRow, setEditingRow] = useState(null);
   const [editForm, setEditForm] = useState({
     displayName: '',
+    gender: '',
     mobileNumber: '',
     designation: '',
     role: 'secretary',
@@ -253,6 +256,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
       const created = await registerEmployeeWithNineDigitId({
         email: regEmail,
         displayName: regName,
+        gender: regGender,
         mobileNumber: regMobile,
         designation: regDesignation,
         initialPassword: regPassword,
@@ -268,6 +272,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
       });
       setRegEmail('');
       setRegName('');
+      setRegGender('');
       setRegPassword('');
       setRegMobile('');
       setRegDesignation('');
@@ -285,6 +290,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
     setEditingRow(row);
     setEditForm({
       displayName: row.displayName || '',
+      gender: row.gender || '',
       mobileNumber: row.mobileNumber || '',
       designation: row.designation || row.roleLabel || '',
       role: row.role || 'secretary',
@@ -368,9 +374,14 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
       <section className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-[#166534]">
-              <BadgeCheck className="h-6 w-6" />
-            </div>
+            <NameInitialsAvatar
+              name={employee?.displayName || employee?.email}
+              gender={employee?.gender}
+              photoUrl={employee?.photoUrl}
+              driveFileId={employee?.driveFileId}
+              className="h-12 w-12 rounded-2xl border border-emerald-200 shadow-xs"
+              textClassName="text-base"
+            />
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#166534]">
                 Your Employee Identity &amp; Office Status
@@ -475,113 +486,157 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
                 Onboard Firebase Auth Account &amp; Auto-Assign 9-Digit Employee ID
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <input
-                  type="email"
-                  required
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="Official email (creates/links Firebase Auth)"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Full Name"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <input
-                  type="password"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  placeholder="Initial Password (if creating new Auth user)"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={regMobile}
-                  onChange={(e) => setRegMobile(e.target.value)}
-                  placeholder="Mobile Number (optional)"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={regDesignation}
-                  onChange={(e) => setRegDesignation(e.target.value)}
-                  placeholder="Designation (optional)"
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                />
-                <select
-                  value={regRole}
-                  onChange={(e) => setRegRole(e.target.value)}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                >
-                  {assignableRoles.map((r) => (
-                    <option key={r.key} value={r.key}>
-                      {r.label} ({r.scope})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={regDept}
-                  onChange={(e) => setRegDept(e.target.value)}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
-                >
-                  {DEPARTMENT_OPTIONS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Official Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={regEmail}
+                    onChange={(e) => setRegEmail(e.target.value)}
+                    placeholder="name.panchayat@gmail.com"
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={regName}
+                    onChange={(e) => setRegName(e.target.value)}
+                    placeholder="Full Name"
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Gender *</label>
+                  <select
+                    required
+                    value={regGender}
+                    onChange={(e) => setRegGender(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="">Select Gender</option>
+                    <option value="Female">Female</option>
+                    <option value="Male">Male</option>
+                    <option value="Others">Others</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Initial Password</label>
+                  <input
+                    type="password"
+                    value={regPassword}
+                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="Required for new Auth account"
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Mobile Number</label>
+                  <input
+                    type="tel"
+                    value={regMobile}
+                    onChange={(e) => setRegMobile(e.target.value)}
+                    placeholder="10-digit mobile (optional)"
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Designation</label>
+                  <input
+                    type="text"
+                    value={regDesignation}
+                    onChange={(e) => setRegDesignation(e.target.value)}
+                    placeholder="e.g., Panchayat Secretary"
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Portal Role *</label>
+                  <select
+                    value={regRole}
+                    onChange={(e) => setRegRole(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  >
+                    {assignableRoles.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.label} ({r.scope})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Department *</label>
+                  <select
+                    value={regDept}
+                    onChange={(e) => setRegDept(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                  >
+                    {DEPARTMENT_OPTIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <select
-                  value={newDistrictId}
-                  disabled={lockDistrict}
-                  onChange={(e) => {
-                    setNewDistrictId(e.target.value);
-                    setNewMandalId('');
-                    setNewVillageId('');
-                  }}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
-                >
-                  <option value="">District</option>
-                  {districts.map((d) => (
-                    <option key={d.districtId} value={d.districtId}>
-                      {d.districtName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={newMandalId}
-                  disabled={lockMandal || !newDistrictId}
-                  onChange={(e) => {
-                    setNewMandalId(e.target.value);
-                    setNewVillageId('');
-                  }}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
-                >
-                  <option value="">Mandal</option>
-                  {mandals.map((m) => (
-                    <option key={m.mandalId} value={m.mandalId}>
-                      {m.mandalName}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={newVillageId}
-                  disabled={lockVillage || !newMandalId}
-                  onChange={(e) => setNewVillageId(e.target.value)}
-                  className="rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
-                >
-                  <option value="">Village / Panchayat</option>
-                  {villages.map((v) => (
-                    <option key={v.panchayatId} value={v.panchayatId}>
-                      {v.panchayatName}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">District</label>
+                  <select
+                    value={newDistrictId}
+                    disabled={lockDistrict}
+                    onChange={(e) => {
+                      setNewDistrictId(e.target.value);
+                      setNewMandalId('');
+                      setNewVillageId('');
+                    }}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
+                  >
+                    <option value="">Select District</option>
+                    {districts.map((d) => (
+                      <option key={d.districtId} value={d.districtId}>
+                        {d.districtName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Mandal</label>
+                  <select
+                    value={newMandalId}
+                    disabled={lockMandal || !newDistrictId}
+                    onChange={(e) => {
+                      setNewMandalId(e.target.value);
+                      setNewVillageId('');
+                    }}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
+                  >
+                    <option value="">Select Mandal</option>
+                    {mandals.map((m) => (
+                      <option key={m.mandalId} value={m.mandalId}>
+                        {m.mandalName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-[#334155]">Village / Panchayat</label>
+                  <select
+                    value={newVillageId}
+                    disabled={lockVillage || !newMandalId}
+                    onChange={(e) => setNewVillageId(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs disabled:bg-slate-100"
+                  >
+                    <option value="">Select Village / Panchayat</option>
+                    {villages.map((v) => (
+                      <option key={v.panchayatId} value={v.panchayatId}>
+                        {v.panchayatName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <Button type="submit" size="sm" disabled={actionBusy}>
                 Assign 9-Digit ID &amp; Activate
@@ -612,11 +667,20 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
           {targetEmployee && (
             <div className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-5 space-y-5">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E8F0] pb-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-base font-bold text-[#1E293B]">
-                      {targetEmployee.displayName}
-                    </h4>
+                <div className="flex items-start gap-3">
+                  <NameInitialsAvatar
+                    name={targetEmployee.displayName || targetEmployee.email}
+                    gender={targetEmployee.gender}
+                    photoUrl={targetEmployee.photoUrl}
+                    driveFileId={targetEmployee.driveFileId}
+                    className="h-11 w-11 rounded-xl border border-[#E2E8F0]"
+                    textClassName="text-xs"
+                  />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="text-base font-bold text-[#1E293B]">
+                        {targetEmployee.displayName}
+                      </h4>
                     <span className="rounded-lg bg-emerald-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#166534]">
                       ID: {targetEmployee.employeeId}
                     </span>
@@ -654,6 +718,7 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
                             .join(' > ') || 'Andhra Pradesh'
                         }`}
                   </p>
+                  </div>
                 </div>
               </div>
 
@@ -884,11 +949,36 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
                       {row.employeeId}
                     </td>
                     <td className="px-3 py-2.5">
-                      <p className="font-semibold text-[#1E293B]">{row.displayName}</p>
-                      <p className="text-[11px] text-[#64748B]">
-                        {row.email}
-                        {row.mobileNumber ? ` • ${row.mobileNumber}` : ''}
-                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <NameInitialsAvatar
+                          name={row.displayName || row.email}
+                          gender={row.gender}
+                          photoUrl={row.photoUrl}
+                          driveFileId={row.driveFileId}
+                          className="h-9 w-9 rounded-xl"
+                          textClassName="text-xs"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#1E293B]">
+                            {row.displayName}
+                            {row.gender && (
+                              <span
+                                className={`ml-1.5 inline-block rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                  row.gender === 'Female'
+                                    ? 'bg-rose-50 text-rose-700'
+                                    : 'bg-slate-100 text-[#475569]'
+                                }`}
+                              >
+                                {row.gender}
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-[#64748B]">
+                            {row.email}
+                            {row.mobileNumber ? ` • ${row.mobileNumber}` : ''}
+                          </p>
+                        </div>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       <p className="font-medium text-[#1E293B]">{row.roleLabel}</p>
@@ -973,104 +1063,153 @@ export function EmployeeTransferPanel({ employee, onSelfUpdated }) {
         )}
       </section>
 
-      {editingRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
-              <h3 className="text-base font-bold text-[#1E293B]">
-                Edit Employee (ID: {editingRow.employeeId})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingRow(null)}
-                className="rounded-lg p-1 text-[#64748B] hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {editingRow &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4">
+            <div className="w-full max-w-lg rounded-3xl border border-[#E2E8F0] bg-white p-6 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                <div className="flex items-center gap-3">
+                  <NameInitialsAvatar
+                    name={editForm.displayName || editingRow.displayName}
+                    gender={editForm.gender}
+                    photoUrl={editingRow.photoUrl}
+                    driveFileId={editingRow.driveFileId}
+                    className="h-10 w-10 rounded-xl"
+                    textClassName="text-xs"
+                  />
+                  <h3 className="text-base font-bold text-[#1E293B]">
+                    Edit Employee (ID: {editingRow.employeeId})
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingRow(null)}
+                  className="rounded-lg p-1 text-[#64748B] hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveEmployeeEdit} className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editForm.displayName}
+                      onChange={(e) => setEditForm({ ...editForm, displayName: e.target.value })}
+                      placeholder="Full Name"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Gender</label>
+                    <select
+                      value={editForm.gender}
+                      onChange={(e) => setEditForm({ ...editForm, gender: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="">Select Gender</option>
+                      <option value="Female">Female</option>
+                      <option value="Male">Male</option>
+                      <option value="Others">Others</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Mobile Number</label>
+                    <input
+                      type="tel"
+                      value={editForm.mobileNumber}
+                      onChange={(e) => setEditForm({ ...editForm, mobileNumber: e.target.value })}
+                      placeholder="Mobile Number"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Designation</label>
+                    <input
+                      type="text"
+                      value={editForm.designation}
+                      onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
+                      placeholder="Designation"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Portal Role *</label>
+                    <select
+                      value={editForm.role}
+                      onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                    >
+                      {assignableRoles.map((r) => (
+                        <option key={r.key} value={r.key}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Department</label>
+                    <select
+                      value={editForm.department}
+                      onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] bg-white px-3 py-2 text-xs"
+                    >
+                      {DEPARTMENT_OPTIONS.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">District</label>
+                    <input
+                      type="text"
+                      value={editForm.districtId}
+                      disabled={lockDistrict}
+                      onChange={(e) => setEditForm({ ...editForm, districtId: e.target.value })}
+                      placeholder="District"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-[#334155]">Mandal</label>
+                    <input
+                      type="text"
+                      value={editForm.mandalId}
+                      disabled={lockMandal}
+                      onChange={(e) => setEditForm({ ...editForm, mandalId: e.target.value })}
+                      placeholder="Mandal"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-[#334155]">Village / Panchayat</label>
+                    <input
+                      type="text"
+                      value={editForm.villageId}
+                      disabled={lockVillage}
+                      onChange={(e) => setEditForm({ ...editForm, villageId: e.target.value })}
+                      placeholder="Village / Panchayat"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setEditingRow(null)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={actionBusy}>
+                    Save Changes
+                  </Button>
+                </div>
+              </form>
             </div>
-            <form onSubmit={handleSaveEmployeeEdit} className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input
-                  type="text"
-                  required
-                  value={editForm.displayName}
-                  onChange={(e) => setEditForm({ ...editForm, displayName: e.target.value })}
-                  placeholder="Full Name"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={editForm.mobileNumber}
-                  onChange={(e) => setEditForm({ ...editForm, mobileNumber: e.target.value })}
-                  placeholder="Mobile Number"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  value={editForm.designation}
-                  onChange={(e) => setEditForm({ ...editForm, designation: e.target.value })}
-                  placeholder="Designation"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                />
-                <select
-                  value={editForm.role}
-                  onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                >
-                  {assignableRoles.map((r) => (
-                    <option key={r.key} value={r.key}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={editForm.department}
-                  onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                >
-                  {DEPARTMENT_OPTIONS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={editForm.districtId}
-                  disabled={lockDistrict}
-                  onChange={(e) => setEditForm({ ...editForm, districtId: e.target.value })}
-                  placeholder="District"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
-                />
-                <input
-                  type="text"
-                  value={editForm.mandalId}
-                  disabled={lockMandal}
-                  onChange={(e) => setEditForm({ ...editForm, mandalId: e.target.value })}
-                  placeholder="Mandal"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
-                />
-                <input
-                  type="text"
-                  value={editForm.villageId}
-                  disabled={lockVillage}
-                  onChange={(e) => setEditForm({ ...editForm, villageId: e.target.value })}
-                  placeholder="Village / Panchayat"
-                  className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs disabled:bg-slate-100"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E8F0]">
-                <Button type="button" variant="secondary" size="sm" onClick={() => setEditingRow(null)}>
-                  Cancel
-                </Button>
-                <Button type="submit" size="sm" disabled={actionBusy}>
-                  Save Changes
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

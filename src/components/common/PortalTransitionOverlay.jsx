@@ -11,7 +11,7 @@ export function PortalTransitionOverlay({ visible }) {
       role="status"
       aria-live="polite"
       aria-label="Loading"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-white/85 backdrop-blur-md"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-white/95"
     >
       <div className="relative flex h-28 w-28 items-center justify-center">
         <div

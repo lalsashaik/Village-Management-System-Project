@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Building2,
@@ -12,8 +13,11 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
+  Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   getDistricts,
@@ -32,11 +36,14 @@ import {
   saveWebHomepageOverviewApi,
   saveWebPageSectionApi,
   saveWebScrollingRibbon,
+  saveWebSiteAppearanceApi,
   uploadVillageGalleryImage,
   uploadWebCarouselSlide,
 } from '../../services/portalApiService';
+import { FESTIVAL_THEME_LIST } from '../../config/festivalThemes';
 import { Button } from '../common/Button';
 import { AboutPanchayatEditor } from './AboutPanchayatEditor';
+import { ThemePreviewCardVisual } from './ThemePreviewCardVisual';
 
 const ABOUT_PANCHAYAT_ROLES = new Set([
   'super_admin',
@@ -64,8 +71,13 @@ const PAGE_SECTIONS = [
   { key: 'contact', label: 'Contact Page' },
 ];
 
-export function WebManagementPanel({ employee, initialSection = 'homepage_config' }) {
+export function WebManagementPanel({
+  employee,
+  initialSection = 'homepage_config',
+  directAppearanceOnly = false,
+}) {
   const roleDef = employee?.roleDef;
+  const isSuperAdmin = employee?.role === 'super_admin';
   const canEditAboutPanchayat = ABOUT_PANCHAYAT_ROLES.has(employee?.role);
   const userRank = SCOPE_RANK[roleDef?.scopeLevel || 'village'] || 1;
   const allowedScopes = useMemo(
@@ -75,6 +87,7 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
 
   const [scopeLevel, setScopeLevel] = useState(() => {
     if (initialSection === 'about_panchayat') return 'village';
+    if (initialSection === 'site_appearance') return 'state';
     const def = roleDef?.scopeLevel || 'village';
     return SCOPE_OPTIONS.some((s) => s.key === def) ? def : 'village';
   });
@@ -99,10 +112,21 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
     scrollingMessages: [],
     overview: {},
     pages: {},
+    siteAppearance: { themeKey: 'classic' },
     facilities: [],
     contacts: [],
     hierarchy: {},
   });
+
+  const [appearanceForm, setAppearanceForm] = useState({
+    themeKey: 'classic',
+    customGreetingEn: '',
+    customGreetingTe: '',
+  });
+  const [appliedThemeKey, setAppliedThemeKey] = useState('classic');
+  const [confirmThemeModal, setConfirmThemeModal] = useState(null);
+  const [themeSearchInput, setThemeSearchInput] = useState('');
+  const [themeSearchQuery, setThemeSearchQuery] = useState('');
 
   // Carousel Add Form
   const [slideTitle, setSlideTitle] = useState('');
@@ -176,10 +200,13 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
     } else if (initialSection === 'about_panchayat') {
       setScopeLevel('village');
       setActiveTab('about_panchayat');
+    } else if (initialSection === 'site_appearance' && isSuperAdmin) {
+      setScopeLevel('state');
+      setActiveTab('site_appearance');
     } else {
       setActiveTab(initialSection || 'homepage_config');
     }
-  }, [initialSection]);
+  }, [initialSection, isSuperAdmin]);
 
   useEffect(() => {
     getDistricts()
@@ -244,6 +271,12 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
         supportEmail: data.overview?.supportEmail || '',
         mapEmbedUrl: data.overview?.mapEmbedUrl || '',
       });
+      setAppearanceForm({
+        themeKey: data.siteAppearance?.themeKey || 'classic',
+        customGreetingEn: '',
+        customGreetingTe: '',
+      });
+      setAppliedThemeKey(data.siteAppearance?.themeKey || 'classic');
     } catch (err) {
       setAlert({ type: 'error', text: err.message || 'Unable to load Web Management data.' });
     } finally {
@@ -456,6 +489,48 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
     }
   };
 
+  const handleConfirmApplyTheme = async () => {
+    if (!confirmThemeModal) return;
+    const targetTheme = confirmThemeModal;
+    setBusy(true);
+    setAlert(null);
+    try {
+      await saveWebSiteAppearanceApi({
+        scopeLevel: 'state',
+        themeKey: targetTheme.key,
+        customGreetingEn: '',
+        customGreetingTe: '',
+      });
+      setAppliedThemeKey(targetTheme.key);
+      setAppearanceForm((prev) => ({
+        ...prev,
+        themeKey: targetTheme.key,
+        customGreetingEn: '',
+        customGreetingTe: '',
+      }));
+      setConfirmThemeModal(null);
+      setAlert({
+        type: 'success',
+        text: `Site Appearance applied statewide: "${targetTheme.label}"! Public Portal home, headers, and animated graphics updated live.`,
+      });
+      await loadWebManagement();
+    } catch (err) {
+      setAlert({ type: 'error', text: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const filteredThemeList = useMemo(() => {
+    const q = String(themeSearchQuery || themeSearchInput || '').trim().toLowerCase();
+    if (!q) return FESTIVAL_THEME_LIST;
+    return FESTIVAL_THEME_LIST.filter((item) =>
+      `${item.label} ${item.teluguLabel} ${item.badge} ${item.mottoEn || ''} ${item.mottoTe || ''} ${item.key}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [themeSearchQuery, themeSearchInput]);
+
   const handleAddFacility = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -490,8 +565,8 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
 
   return (
     <div className="space-y-6">
-      {/* Scope & Target Jurisdiction Picker (Shown only for State, District, or Mandal staff) */}
-      {roleDef?.scopeLevel !== 'village' && (
+      {/* Scope & Target Jurisdiction Picker (Shown only for non-village content editing; Site Appearance applies statewide) */}
+      {!directAppearanceOnly && roleDef?.scopeLevel !== 'village' && (
       <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -597,42 +672,44 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
       </div>
       )}
 
-      {/* Section Tabs: Homepage Configuration | About Panchayat | Village Gallery | Facilities & Contacts */}
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-2xs">
-        {[
-          { key: 'homepage_config', label: 'Homepage Configuration', icon: Globe },
-          ...(canEditAboutPanchayat
-            ? [{ key: 'about_panchayat', label: 'About Panchayat', icon: Landmark }]
-            : []),
-          ...(scopeLevel === 'village'
-            ? [
-                { key: 'village_gallery', label: 'Village Gallery', icon: Images },
-                { key: 'facilities_contacts', label: 'Facilities & Contacts', icon: Phone },
-              ]
-            : []),
-        ].map((tab) => {
-          const IconComp = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                if (tab.key === 'about_panchayat' && scopeLevel !== 'village') {
-                  setScopeLevel('village');
-                }
-                setActiveTab(tab.key);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                active ? 'bg-[#166534] text-white' : 'bg-[#F8FAFC] text-[#475569] hover:bg-emerald-50 hover:text-[#166534]'
-              }`}
-            >
-              <IconComp className="h-4 w-4" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Section Tabs: Homepage Configuration | About Panchayat | Village Gallery | Facilities & Contacts (hidden when opened directly as Site Appearance) */}
+      {!directAppearanceOnly && (
+        <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E2E8F0] bg-white p-2.5 shadow-2xs">
+          {[
+            { key: 'homepage_config', label: 'Homepage Configuration', icon: Globe },
+            ...(canEditAboutPanchayat
+              ? [{ key: 'about_panchayat', label: 'About Panchayat', icon: Landmark }]
+              : []),
+            ...(scopeLevel === 'village'
+              ? [
+                  { key: 'village_gallery', label: 'Village Gallery', icon: Images },
+                  { key: 'facilities_contacts', label: 'Facilities & Contacts', icon: Phone },
+                ]
+              : []),
+          ].map((tab) => {
+            const IconComp = tab.icon;
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  if (tab.key === 'about_panchayat' && scopeLevel !== 'village') {
+                    setScopeLevel('village');
+                  }
+                  setActiveTab(tab.key);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                  active ? 'bg-[#166534] text-white' : 'bg-[#F8FAFC] text-[#475569] hover:bg-emerald-50 hover:text-[#166534]'
+                }`}
+              >
+                <IconComp className="h-4 w-4" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Sub-Tabs Inside Homepage Configuration (Image Carousel, Scrolling Ribbon & Overview, Page-Wise Content) */}
       {activeTab === 'homepage_config' && (
@@ -1392,6 +1469,221 @@ export function WebManagementPanel({ employee, initialSection = 'homepage_config
                   ))}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* TAB: SITE APPEARANCE & FESTIVAL THEMES (Statewide Default — Super Admin Only) */}
+          {activeTab === 'site_appearance' && isSuperAdmin && (
+            <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs space-y-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] pb-4">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E293B]">
+                    <Sparkles className="h-5 w-5 text-[#D97706]" aria-hidden="true" />
+                    <span>Site Appearance &amp; Andhra Pradesh Festival Themes (Statewide)</span>
+                  </h3>
+                  <p className="mt-1 text-xs text-[#64748B]">
+                    Select any theme card below to display its Apply Theme button right on the card and confirm. Changes reflect immediately across Gateway, Headers, and all Village Portals.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-[#166534]">
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    Active:{' '}
+                    {FESTIVAL_THEME_LIST.find((x) => x.key === appliedThemeKey)?.label || appliedThemeKey}
+                  </span>
+                </span>
+              </div>
+
+              {/* Search Bar + Dedicated Search Button */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                  <input
+                    type="text"
+                    value={themeSearchInput}
+                    onChange={(e) => {
+                      setThemeSearchInput(e.target.value);
+                      setThemeSearchQuery(e.target.value);
+                    }}
+                    placeholder="Search themes by festival name, Telugu title, or motto (e.g. Sankranti, Ramzan, Deepavali)..."
+                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-2 pl-9 pr-9 text-xs text-[#1E293B] focus:border-[#166534] focus:bg-white focus:outline-none"
+                  />
+                  {themeSearchInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setThemeSearchInput('');
+                        setThemeSearchQuery('');
+                      }}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-[#64748B] hover:bg-slate-200 cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={Search}
+                  onClick={() => setThemeSearchQuery(themeSearchInput)}
+                >
+                  Search Themes ({filteredThemeList.length})
+                </Button>
+              </div>
+
+              {filteredThemeList.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-8 text-center text-xs text-[#64748B]">
+                  No themes matched "{themeSearchInput}". Click clear to view all {FESTIVAL_THEME_LIST.length} themes.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredThemeList.map((themeItem) => {
+                    const selected = appearanceForm.themeKey === themeItem.key;
+                    const isLiveActive = appliedThemeKey === themeItem.key;
+                    return (
+                      <article
+                        key={themeItem.key}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() =>
+                          setAppearanceForm((prev) => ({ ...prev, themeKey: themeItem.key }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setAppearanceForm((prev) => ({ ...prev, themeKey: themeItem.key }));
+                          }
+                        }}
+                        className={`group flex flex-col overflow-hidden rounded-2xl border text-left transition-all cursor-pointer ${
+                          selected
+                            ? 'border-[#166534] bg-emerald-50/70 ring-2 ring-[#166534]/25 shadow-md'
+                            : isLiveActive
+                              ? 'border-emerald-300 bg-white shadow-sm'
+                              : 'border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#166534]/45 hover:bg-white hover:shadow-sm'
+                        }`}
+                      >
+                        {/* Live Updated Visual Scene Preview Card */}
+                        <div className="relative">
+                          <ThemePreviewCardVisual themeItem={themeItem} />
+                          {isLiveActive && (
+                            <span className="absolute right-2.5 top-3 inline-flex items-center gap-1 rounded-full bg-[#166534] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                              <CheckCircle2 className="h-3 w-3" /> Currently Active
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Title, Telugu Label, Motto & Inline Apply Button When Clicked */}
+                        <div className="flex flex-1 flex-col justify-between space-y-2 p-3.5">
+                          <div className="space-y-1">
+                            <h4 className="text-sm font-extrabold text-[#1E293B]">
+                              {themeItem.label}
+                            </h4>
+                            <p className="font-telugu text-xs font-bold text-[#166534]">
+                              {themeItem.teluguLabel}
+                            </p>
+                            <p className="text-[11px] font-semibold text-[#475569]">{themeItem.badge}</p>
+                            {themeItem.mottoTe && (
+                              <p className="font-telugu line-clamp-2 text-[10.5px] leading-snug text-[#64748B]">
+                                {themeItem.mottoTe}
+                              </p>
+                            )}
+                          </div>
+
+                          {selected && (
+                            <div className="border-t border-emerald-200/80 pt-2.5">
+                              <Button
+                                type="button"
+                                variant="primary"
+                                size="sm"
+                                leftIcon={CheckCircle2}
+                                disabled={busy}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmThemeModal(themeItem);
+                                }}
+                                className="w-full"
+                              >
+                                {isLiveActive ? 'Re-Apply Active Theme' : 'Apply Theme'}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Confirmation Modal when clicking Apply Theme (portaled to document.body so viewport centered at any scroll offset) */}
+              {confirmThemeModal &&
+                createPortal(
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="confirm-theme-title"
+                    className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
+                    onClick={() => !busy && setConfirmThemeModal(null)}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl vms-animate-scale-in"
+                    >
+                      <ThemePreviewCardVisual themeItem={confirmThemeModal} />
+                      <div className="space-y-3 p-5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#166534]">
+                              Confirm Statewide Theme Change
+                            </span>
+                            <h4 id="confirm-theme-title" className="mt-0.5 text-lg font-extrabold text-[#1E293B]">
+                              Apply &ldquo;{confirmThemeModal.label}&rdquo;?
+                            </h4>
+                            <p className="font-telugu text-xs font-bold text-[#166534]">
+                              {confirmThemeModal.teluguLabel}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setConfirmThemeModal(null)}
+                            className="rounded-lg p-1 text-[#64748B] hover:bg-slate-100 cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <p className="text-xs leading-relaxed text-[#475569]">
+                          This theme will immediately update the Public Gateway, Headers, Navigation Bars, and Animated Graphics across all village portals in Andhra Pradesh.
+                        </p>
+
+                        <div className="flex justify-end gap-2.5 pt-2">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => setConfirmThemeModal(null)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="primary"
+                            size="sm"
+                            leftIcon={CheckCircle2}
+                            disabled={busy}
+                            onClick={handleConfirmApplyTheme}
+                          >
+                            {busy ? 'Applying...' : 'Confirm & Apply'}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body
+                )}
             </div>
           )}
 

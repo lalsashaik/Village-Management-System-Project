@@ -27,8 +27,8 @@ import { useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { Loading } from '../../components/common/Loading';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
+import { NameInitialsAvatar } from '../../components/common/NameInitialsAvatar';
 import { fetchPublicAboutPanchayat } from '../../services/portalApiService';
-import userPlaceholder from '../../assets/images/user-placeholder.png';
 
 function hasVal(v) {
   return v !== null && v !== undefined && String(v).trim() !== '';
@@ -63,13 +63,14 @@ function RepresentativeCard({ title, rep }) {
         </p>
       ) : (
         <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-start">
-          <img
-            src={rep.photoUrl || userPlaceholder}
+          <NameInitialsAvatar
+            name={rep.fullName || title}
+            gender={rep.gender}
+            photoUrl={rep.photoUrl}
+            driveFileId={rep.driveFileId}
             alt={rep.fullName || title}
-            onError={(e) => {
-              e.currentTarget.src = userPlaceholder;
-            }}
-            className="h-16 w-16 shrink-0 rounded-2xl border border-emerald-200 object-cover bg-slate-50"
+            className="h-16 w-16 rounded-2xl border border-emerald-200"
+            textClassName="text-lg"
           />
           <dl className="grid flex-1 grid-cols-1 gap-2 text-xs sm:grid-cols-2">
             <div className="sm:col-span-2 min-w-0">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, ExternalLink, FileText, X } from 'lucide-react';
 import { formatFileSize, WORKFLOW_BADGES } from '../../config/rolesConfig';
 import { fetchEmployeePreviewBlobUrl } from '../../services/driveApiService';
@@ -64,9 +65,9 @@ export function DriveFileDetailModal({ fileRecord, onClose }) {
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drive-detail-modal-title"
@@ -212,6 +213,7 @@ export function DriveFileDetailModal({ fileRecord, onClose }) {
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

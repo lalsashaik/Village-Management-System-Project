@@ -1,8 +1,12 @@
 import { auth } from '../config/firebase';
 import {
+  assignEmployeeToNewOfficeRtdb,
   fetchScopedEmployeesRtdb,
   lookupEmployeeByNineDigitIdRtdb,
+  relieveEmployeeByIdRtdb,
   runWithRtdbFallback,
+  toggleEmployeeStatusByIdRtdb,
+  updateEmployeeAccountByIdRtdb,
   updateSelfProfileRtdb,
 } from './employeeRtdbFallback';
 
@@ -66,25 +70,35 @@ export async function lookupEmployeeByNineDigitId(employeeNumber) {
 }
 
 export async function relieveEmployeeById(employeeNumber, remarks = '') {
-  const data = await requestEmployeeApi(
-    `/employees/${encodeURIComponent(String(employeeNumber || '').trim())}/relieve`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ remarks }),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi(
+        `/employees/${encodeURIComponent(String(employeeNumber || '').trim())}/relieve`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ remarks }),
+        }
+      );
+      return data.employee;
+    },
+    () => relieveEmployeeByIdRtdb(employeeNumber, remarks)
   );
-  return data.employee;
 }
 
 export async function assignEmployeeToNewOffice(employeeNumber, payload) {
-  const data = await requestEmployeeApi(
-    `/employees/${encodeURIComponent(String(employeeNumber || '').trim())}/assign-office`,
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi(
+        `/employees/${encodeURIComponent(String(employeeNumber || '').trim())}/assign-office`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.employee;
+    },
+    () => assignEmployeeToNewOfficeRtdb(employeeNumber, payload)
   );
-  return data.employee;
 }
 
 export async function registerEmployeeWithNineDigitId(payload) {
@@ -96,19 +110,29 @@ export async function registerEmployeeWithNineDigitId(payload) {
 }
 
 export async function updateEmployeeAccountById(uid, payload) {
-  const data = await requestEmployeeApi(`/employees/${encodeURIComponent(uid)}`, {
-    method: 'PUT',
-    body: JSON.stringify(payload),
-  });
-  return data.employee;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi(`/employees/${encodeURIComponent(uid)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      return data.employee;
+    },
+    () => updateEmployeeAccountByIdRtdb(uid, payload)
+  );
 }
 
 export async function toggleEmployeeStatusById(uid, status) {
-  const data = await requestEmployeeApi(`/employees/${encodeURIComponent(uid)}/status`, {
-    method: 'PATCH',
-    body: JSON.stringify({ status }),
-  });
-  return data.employee;
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestEmployeeApi(`/employees/${encodeURIComponent(uid)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      return data.employee;
+    },
+    () => toggleEmployeeStatusByIdRtdb(uid, status)
+  );
 }
 
 export async function resetEmployeePasswordById(uid) {

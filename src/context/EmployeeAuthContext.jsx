@@ -11,6 +11,7 @@ import { ref, get } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { fetchEmployeeProfileFromServer } from '../services/driveApiService';
 import { getRoleDefinition } from '../../server/config/roles';
+import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 
 const IDLE_TIMEOUT_MS = 60 * 60 * 1000; // 1 hour inactivity auto-logout
 const LAST_ACTIVE_STORAGE_KEY = 'vms_emp_last_active_at';
@@ -69,7 +70,16 @@ export function EmployeeAuthProvider({ children }) {
 
     try {
       const me = await fetchEmployeeProfileFromServer();
-      setEmployee(me);
+      const latestRoleDef = me ? getRoleDefinition(me.role || me.roleDef?.key) : null;
+      setEmployee(
+        me
+          ? {
+              ...me,
+              photoUrl: resolvePublicMediaUrl(me.photoUrl, me.driveFileId) || me.photoUrl || null,
+              roleDef: latestRoleDef || me.roleDef,
+            }
+          : null
+      );
       setServerOnline(true);
     } catch (err) {
       // Distinguish between offline/static hosting vs Firebase authorization error
@@ -91,6 +101,7 @@ export function EmployeeAuthProvider({ children }) {
                 uid: user.uid,
                 email: user.email,
                 ...raw,
+                photoUrl: resolvePublicMediaUrl(raw.photoUrl, raw.driveFileId) || raw.photoUrl || null,
                 roleDef,
               });
               setProfileError(null);

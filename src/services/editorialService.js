@@ -115,11 +115,13 @@ function filterPublicEditorialItems(rawMap, { districtId, mandalId, panchayatId 
       }
 
       if (panchayatId) {
+        const isStateWide =
+          item.scopeLevel === 'state' || item.scopeLevel === 'higher_admin';
         const matchesVillage =
           item.panchayatId === panchayatId || item.villageId === panchayatId;
         const matchesMandal = item.mandalId === mandalId && item.scopeLevel === 'mandal';
         const matchesDist = item.districtId === districtId && item.scopeLevel === 'district';
-        if (!matchesVillage && !matchesMandal && !matchesDist) return false;
+        if (!isStateWide && !matchesVillage && !matchesMandal && !matchesDist) return false;
       } else {
         if (districtId && item.districtId !== districtId) return false;
         if (mandalId && item.mandalId !== mandalId) return false;

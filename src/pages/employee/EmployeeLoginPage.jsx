@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
 import apMapImg from '../../assets/images/ap-map-2.png';
-import userPlaceholder from '../../assets/images/user-placeholder.png';
+import { NameInitialsAvatar } from '../../components/common/NameInitialsAvatar';
 import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
 import { useFeedback } from '../../context/FeedbackContext';
 import { getHeaderOfficials } from '../../services/panchayatPortalService';
@@ -149,9 +149,9 @@ export function EmployeeLoginPage() {
   };
 
   return (
-    <div className="relative grid min-h-screen grid-cols-1 overflow-hidden lg:grid-cols-12">
-      {/* Left Deep Navy Brand & AP 28-District Animated Showcase Panel */}
-      <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#04122B] via-[#0A2247] to-[#0D2E5E] px-6 py-7 text-white sm:px-10 lg:col-span-6 lg:px-12 lg:py-9">
+    <div className="relative grid min-h-screen grid-cols-1 overflow-x-clip bg-[#F8FAFC] lg:grid-cols-12">
+      {/* Desktop Left Deep Navy Brand & AP 28-District Animated Showcase Panel */}
+      <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#04122B] via-[#0A2247] to-[#0D2E5E] px-6 py-7 text-white sm:px-10 lg:col-span-6 lg:flex lg:px-12 lg:py-9">
         {/* Animated Geometric Grid + Multi-Layer Aurora Glows + Floating Particles */}
         <div className="vms-login-grid pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
         <div
@@ -257,10 +257,13 @@ export function EmployeeLoginPage() {
         {/* Bottom CM & Deputy CM Cards */}
         <div className="vms-animate-fade-up vms-delay-150 relative z-10 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-md transition-all duration-300 hover:border-[#F59E0B]/50 hover:bg-white/15">
-            <img
-              src={cm.photoUrl || userPlaceholder}
+            <NameInitialsAvatar
+              name={cm.fullName}
+              gender="Male"
+              photoUrl={cm.photoUrl}
               alt={cm.fullName}
-              className="h-12 w-12 shrink-0 rounded-full border-2 border-[#F59E0B] bg-white object-cover shadow-md"
+              className="h-12 w-12 rounded-full border-2 border-[#F59E0B] shadow-md"
+              textClassName="text-sm"
             />
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">
@@ -271,10 +274,13 @@ export function EmployeeLoginPage() {
           </div>
 
           <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-md transition-all duration-300 hover:border-[#F59E0B]/50 hover:bg-white/15">
-            <img
-              src={dyCm.photoUrl || userPlaceholder}
+            <NameInitialsAvatar
+              name={dyCm.fullName}
+              gender="Male"
+              photoUrl={dyCm.photoUrl}
               alt={dyCm.fullName}
-              className="h-12 w-12 shrink-0 rounded-full border-2 border-[#F59E0B] bg-white object-cover shadow-md"
+              className="h-12 w-12 rounded-full border-2 border-[#F59E0B] shadow-md"
+              textClassName="text-sm"
             />
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#F59E0B]">
@@ -287,7 +293,7 @@ export function EmployeeLoginPage() {
       </section>
 
       {/* Right Animated Light & Glass User Login Panel */}
-      <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#F8FAFC] via-white to-[#F1F5F9] px-6 py-7 sm:px-12 lg:col-span-6 lg:px-16 lg:py-9">
+      <section className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-[#F8FAFC] via-white to-[#F1F5F9] px-4 py-5 sm:px-10 sm:py-7 lg:col-span-6 lg:px-16 lg:py-9">
         {/* Subtle Animated Ambient Grid & Glows */}
         <div className="vms-bg-grid pointer-events-none absolute inset-0 opacity-75" aria-hidden="true" />
         <div
@@ -299,8 +305,62 @@ export function EmployeeLoginPage() {
           aria-hidden="true"
         />
 
-        {/* Top Bar with Public Portal Link */}
-        <div className="relative z-10 flex items-center justify-end">
+        {/* Compact Mobile Brand Banner (< lg) so Login Card stays above the fold */}
+        <div className="relative z-10 mb-3 overflow-hidden rounded-2xl bg-gradient-to-r from-[#04122B] via-[#0A2247] to-[#14532D] px-4 py-3.5 text-white shadow-md lg:hidden">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white p-1 shadow-sm">
+                <img src={apLogo} alt="Andhra Pradesh Emblem" className="h-full w-full object-contain" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-sky-200">
+                  Govt. of Andhra Pradesh
+                </p>
+                <p className="font-telugu-display text-lg text-white">మన ఊరు</p>
+              </div>
+            </div>
+            <Link
+              to="/public"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm hover:bg-white/20"
+            >
+              <span>Public</span>
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-white/15 pt-2.5 text-[10px]">
+            <div className="flex items-center gap-2 min-w-0">
+              <NameInitialsAvatar
+                name={cm.fullName}
+                gender="Male"
+                photoUrl={cm.photoUrl}
+                alt={cm.fullName}
+                className="h-7 w-7 rounded-full border border-[#F59E0B]"
+                textClassName="text-[10px]"
+              />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[8px] font-bold uppercase text-[#FCD34D]">Chief Minister</p>
+                <p className="font-semibold text-white leading-snug">{cm.fullName}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <NameInitialsAvatar
+                name={dyCm.fullName}
+                gender="Male"
+                photoUrl={dyCm.photoUrl}
+                alt={dyCm.fullName}
+                className="h-7 w-7 rounded-full border border-[#F59E0B]"
+                textClassName="text-[10px]"
+              />
+              <div className="min-w-0 leading-tight">
+                <p className="text-[8px] font-bold uppercase text-[#FCD34D]">Dy. Chief Minister</p>
+                <p className="font-semibold text-white leading-snug">{dyCm.fullName}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Top Bar with Public Portal Link */}
+        <div className="relative z-10 hidden items-center justify-end lg:flex">
           <Link
             to="/public"
             className="group inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] bg-white/85 px-4 py-2 text-xs font-semibold text-[#1E293B] shadow-xs backdrop-blur-sm transition-all duration-200 hover:border-[#166534] hover:bg-white hover:text-[#166534] hover:shadow-sm"
@@ -314,7 +374,7 @@ export function EmployeeLoginPage() {
         </div>
 
         {/* Center Elevated Login Card Form */}
-        <div className="vms-animate-scale-in relative z-10 mx-auto my-8 w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/90 p-6 shadow-[0_24px_60px_-15px_rgba(11,35,74,0.12)] backdrop-blur-xl sm:p-9">
+        <div className="vms-animate-scale-in relative z-10 mx-auto my-2 w-full max-w-md overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 p-5 shadow-[0_24px_60px_-15px_rgba(11,35,74,0.12)] backdrop-blur-xl sm:my-6 sm:p-9">
           <div
             className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-[#0B4EA2] via-[#166534] to-[#F59E0B]"
             aria-hidden="true"
@@ -467,7 +527,7 @@ export function EmployeeLoginPage() {
 
         {/* Footer Attribution */}
         <footer className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-4 text-[11px] text-[#64748B]">
-          <span>&copy; 2026 Panchayat Raj &amp; Rural Development, Govt. of Andhra Pradesh.</span>
+          <span>&copy; {new Date().getFullYear()} Panchayat Raj &amp; Rural Development, Govt. of Andhra Pradesh.</span>
           <span className="font-bold text-[#334155]">Developed By LALSA SHAIK</span>
         </footer>
       </section>

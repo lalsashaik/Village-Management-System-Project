@@ -26,6 +26,8 @@ import {
   updateSelfProfile,
 } from '../../services/employeeDirectoryApiService';
 import { Button } from '../common/Button';
+import { NameInitialsAvatar } from '../common/NameInitialsAvatar';
+import { resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
   const roleDef = employee?.roleDef;
@@ -182,7 +184,7 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
     { label: 'Manage Employees & Transfers', enabled: Boolean(roleDef?.canManageEmployees) },
   ];
 
-  const avatarSrc = photoPreview || employee?.photoUrl;
+  const avatarSrc = photoPreview || resolvePublicMediaUrl(employee?.photoUrl, employee?.driveFileId);
   const scopeText =
     [employee?.villageId, employee?.mandalId, employee?.districtId].filter(Boolean).join(' › ') ||
     'Andhra Pradesh (Statewide)';
@@ -219,17 +221,25 @@ export function EmployeeProfileSettings({ employee, onProfileUpdated }) {
       <section className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E2E8F0] bg-gradient-to-r from-[#F8FAFC] via-white to-[#F0FDF4] px-6 py-5">
           <div className="flex items-center gap-4">
-            <div className="flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-emerald-200 bg-emerald-50 text-[#166534] shadow-xs">
-              {avatarSrc ? (
+            {photoPreview ? (
+              <div className="flex h-18 w-18 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-emerald-200 bg-emerald-50 shadow-xs">
                 <img
-                  src={avatarSrc}
+                  src={photoPreview}
                   alt={employee?.displayName || 'Profile'}
                   className="h-full w-full object-cover"
                 />
-              ) : (
-                <UserCog className="h-8 w-8" />
-              )}
-            </div>
+              </div>
+            ) : (
+              <NameInitialsAvatar
+                name={employee?.displayName || employee?.email}
+                gender={employee?.gender}
+                photoUrl={employee?.photoUrl}
+                driveFileId={employee?.driveFileId}
+                alt={employee?.displayName || 'Profile'}
+                className="h-18 w-18 rounded-2xl border-2 border-emerald-200 shadow-xs"
+                textClassName="text-xl"
+              />
+            )}
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-extrabold tracking-tight text-[#0F172A]">

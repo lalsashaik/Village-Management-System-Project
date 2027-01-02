@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -387,8 +388,9 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
         </div>
       )}
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+      {modalOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4">
           <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[#E2E8F0] bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E2E8F0] bg-[#F8FAFC] px-6 py-4">
               <h3 className="text-base font-bold text-[#1E293B]">
@@ -506,34 +508,46 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
                 activeModule
               ) && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={eligibility}
-                    onChange={(e) => setEligibility(e.target.value)}
-                    placeholder="Eligibility criteria (optional)"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={benefits}
-                    onChange={(e) => setBenefits(e.target.value)}
-                    placeholder="Benefits / Coverage (optional)"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={requiredDocuments}
-                    onChange={(e) => setRequiredDocuments(e.target.value)}
-                    placeholder="Required documents (optional)"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="url"
-                    value={officialUrl}
-                    onChange={(e) => setOfficialUrl(e.target.value)}
-                    placeholder="Official URL (https://...)"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Eligibility Criteria</label>
+                    <input
+                      type="text"
+                      value={eligibility}
+                      onChange={(e) => setEligibility(e.target.value)}
+                      placeholder="Eligibility criteria (optional)"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Benefits / Coverage</label>
+                    <input
+                      type="text"
+                      value={benefits}
+                      onChange={(e) => setBenefits(e.target.value)}
+                      placeholder="Benefits / Coverage (optional)"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Required Documents</label>
+                    <input
+                      type="text"
+                      value={requiredDocuments}
+                      onChange={(e) => setRequiredDocuments(e.target.value)}
+                      placeholder="Required documents (optional)"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Official Portal URL</label>
+                    <input
+                      type="url"
+                      value={officialUrl}
+                      onChange={(e) => setOfficialUrl(e.target.value)}
+                      placeholder="Official URL (https://...)"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -699,20 +713,26 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
 
               {activeModule === 'panchayat_info' && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    value={officeAddress}
-                    onChange={(e) => setOfficeAddress(e.target.value)}
-                    placeholder="Panchayat Office Address"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={officePhone}
-                    onChange={(e) => setOfficePhone(e.target.value)}
-                    placeholder="Official Office Phone"
-                    className="rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
-                  />
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Panchayat Office Address</label>
+                    <input
+                      type="text"
+                      value={officeAddress}
+                      onChange={(e) => setOfficeAddress(e.target.value)}
+                      placeholder="Panchayat Office Address"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#1E293B]">Official Office Phone</label>
+                    <input
+                      type="text"
+                      value={officePhone}
+                      onChange={(e) => setOfficePhone(e.target.value)}
+                      placeholder="Official Office Phone"
+                      className="mt-1 w-full rounded-xl border border-[#E2E8F0] px-3 py-2 text-xs"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -735,8 +755,9 @@ export function CentralModulesPanel({ employee, initialModule = null }) {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </section>
   );
 }

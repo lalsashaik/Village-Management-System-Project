@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, UploadCloud, X, AlertCircle } from 'lucide-react';
 import { formatFileSize, validateClientSelectedFile } from '../../config/rolesConfig';
 import { replaceDriveFileWithProgress } from '../../services/driveApiService';
@@ -62,9 +63,9 @@ export function DriveReplaceModal({ fileRecord, onClose, onReplaced }) {
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
       role="dialog"
       aria-modal="true"
     >
@@ -187,6 +188,7 @@ export function DriveReplaceModal({ fileRecord, onClose, onReplaced }) {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

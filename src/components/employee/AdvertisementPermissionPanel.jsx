@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -288,7 +289,8 @@ export function AdvertisementPermissionPanel({
       if (filters.search) params.set('search', filters.search);
       await openAuthenticatedAdPdf(
         `/advertisements/employee/register-pdf?${params.toString()}`,
-        `Banner_Permission_Register_${filters.month || 'All'}.pdf`
+        `Banner_Permission_Register_${filters.month || 'All'}.pdf`,
+        { kind: 'register', items: data.items || [], employee }
       );
     } catch (err) {
       setAlert({ type: 'error', text: err.message });
@@ -573,7 +575,8 @@ export function AdvertisementPermissionPanel({
                         onClick={() =>
                           openAuthenticatedAdPdf(
                             `/advertisements/employee/${encodeURIComponent(rec.applicationId)}/cash-receipt`,
-                            `Cash_Receipt_${fee.receiptNumber.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`
+                            `Cash_Receipt_${fee.receiptNumber.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`,
+                            { kind: 'cash_receipt', record: rec }
                           ).catch((err) => setAlert({ type: 'error', text: err.message }))
                         }
                       >
@@ -589,7 +592,8 @@ export function AdvertisementPermissionPanel({
                         onClick={() =>
                           openAuthenticatedAdPdf(
                             `/advertisements/employee/${encodeURIComponent(rec.applicationId)}/permission-slip`,
-                            `${(rec.permissionNumber || rec.referenceNumber).replace(/\//g, '_')}_Permission_Slip.pdf`
+                            `${(rec.permissionNumber || rec.referenceNumber).replace(/\//g, '_')}_Permission_Slip.pdf`,
+                            { kind: 'permission_slip', record: rec }
                           ).catch((err) => setAlert({ type: 'error', text: err.message }))
                         }
                       >
@@ -1263,10 +1267,11 @@ export function AdvertisementPermissionPanel({
                             {fee.receiptNumber && (
                               <button
                                 type="button"
-                                onClick={() =>
+                                  onClick={() =>
                                   openAuthenticatedAdPdf(
                                     `/advertisements/employee/${encodeURIComponent(item.applicationId)}/cash-receipt`,
-                                    `Cash_Receipt_${fee.receiptNumber.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`
+                                    `Cash_Receipt_${fee.receiptNumber.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`,
+                                    { kind: 'cash_receipt', record: item }
                                   ).catch((err) => setAlert({ type: 'error', text: err.message }))
                                 }
                                 className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 cursor-pointer"
@@ -1281,7 +1286,8 @@ export function AdvertisementPermissionPanel({
                                 onClick={() =>
                                   openAuthenticatedAdPdf(
                                     `/advertisements/employee/${encodeURIComponent(item.applicationId)}/permission-slip`,
-                                    `${(item.permissionNumber || item.referenceNumber).replace(/\//g, '_')}_Permission_Slip.pdf`
+                                    `${(item.permissionNumber || item.referenceNumber).replace(/\//g, '_')}_Permission_Slip.pdf`,
+                                    { kind: 'permission_slip', record: item }
                                   ).catch((err) => setAlert({ type: 'error', text: err.message }))
                                 }
                                 className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-[#166534] hover:bg-emerald-100 cursor-pointer"
@@ -1302,8 +1308,9 @@ export function AdvertisementPermissionPanel({
       )}
 
       {/* MODAL 3: POST-PERMISSION REMOVAL & FINE REGISTER UPDATE */}
-      {removalModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+      {removalModal &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4">
           <form
             onSubmit={handleRemovalSubmit}
             className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-2xl space-y-4 text-xs"
@@ -1393,8 +1400,9 @@ export function AdvertisementPermissionPanel({
               </Button>
             </div>
           </form>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </section>
   );
 }

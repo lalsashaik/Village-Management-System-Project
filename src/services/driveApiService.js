@@ -3,11 +3,14 @@ import {
   deleteDriveFileMetadataRtdb,
   fetchAuditLogsRtdb,
   fetchDriveFilesRtdb,
+  fetchDrivePreviewUrlRtdb,
   fetchDriveStatusRtdb,
   fetchKnownDriveFoldersRtdb,
   getActiveEmployeeSession,
+  replaceDriveFileRtdb,
   runWithRtdbFallback,
   transitionDriveFileRtdb,
+  uploadDriveFilesRtdb,
 } from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -117,39 +120,48 @@ export async function fetchDriveFiles(filters = {}) {
  * Uses XMLHttpRequest so callers receive live upload progress percentage (0-100).
  */
 export async function uploadDriveFilesWithProgress({ formData, onProgress }) {
-  const token = await getBearerToken();
+  return runWithRtdbFallback(
+    async () => {
+      const token = await getBearerToken();
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', apiUrl('/drive/files/upload'));
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', apiUrl('/drive/files/upload'));
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && typeof onProgress === 'function') {
-        const pct = Math.round((event.loaded / event.total) * 100);
-        onProgress(pct);
-      }
-    };
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && typeof onProgress === 'function') {
+            const pct = Math.round((event.loaded / event.total) * 100);
+            onProgress(pct);
+          }
+        };
 
-    xhr.onload = () => {
-      try {
-        const parsed = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(parsed);
-        } else {
-          reject(new Error(parsed.error || `Upload failed (HTTP ${xhr.status}).`));
-        }
-      } catch {
-        reject(new Error(`Unexpected response from server (HTTP ${xhr.status}).`));
-      }
-    };
+        xhr.onload = () => {
+          try {
+            const parsed = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(parsed);
+            } else {
+              reject(new Error(parsed.error || `Upload failed (HTTP ${xhr.status}).`));
+            }
+          } catch {
+            const err = new Error(`Unexpected response from server (HTTP ${xhr.status}).`);
+            err.isNetworkError = true;
+            reject(err);
+          }
+        };
 
-    xhr.onerror = () => {
-      reject(new Error('Network error while uploading to Google Drive backend.'));
-    };
+        xhr.onerror = () => {
+          const err = new Error('Network error while uploading to Google Drive backend.');
+          err.isNetworkError = true;
+          reject(err);
+        };
 
-    xhr.send(formData);
-  });
+        xhr.send(formData);
+      });
+    },
+    () => uploadDriveFilesRtdb(formData, onProgress)
+  );
 }
 
 export async function replaceDriveFileWithProgress({
@@ -159,42 +171,51 @@ export async function replaceDriveFileWithProgress({
   description,
   onProgress,
 }) {
-  const token = await getBearerToken();
-  const formData = new FormData();
-  formData.append('file', file);
-  if (title !== undefined) formData.append('title', title);
-  if (description !== undefined) formData.append('description', description);
+  return runWithRtdbFallback(
+    async () => {
+      const token = await getBearerToken();
+      const formData = new FormData();
+      formData.append('file', file);
+      if (title !== undefined) formData.append('title', title);
+      if (description !== undefined) formData.append('description', description);
 
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', apiUrl(`/drive/files/${encodeURIComponent(fileId)}/replace`));
-    xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', apiUrl(`/drive/files/${encodeURIComponent(fileId)}/replace`));
+        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
 
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && typeof onProgress === 'function') {
-        onProgress(Math.round((event.loaded / event.total) * 100));
-      }
-    };
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && typeof onProgress === 'function') {
+            onProgress(Math.round((event.loaded / event.total) * 100));
+          }
+        };
 
-    xhr.onload = () => {
-      try {
-        const parsed = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(parsed.file);
-        } else {
-          reject(new Error(parsed.error || `Replacement failed (HTTP ${xhr.status}).`));
-        }
-      } catch {
-        reject(new Error(`Unexpected response from server (HTTP ${xhr.status}).`));
-      }
-    };
+        xhr.onload = () => {
+          try {
+            const parsed = JSON.parse(xhr.responseText || '{}');
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(parsed.file);
+            } else {
+              reject(new Error(parsed.error || `Replacement failed (HTTP ${xhr.status}).`));
+            }
+          } catch {
+            const err = new Error(`Unexpected response from server (HTTP ${xhr.status}).`);
+            err.isNetworkError = true;
+            reject(err);
+          }
+        };
 
-    xhr.onerror = () => {
-      reject(new Error('Network error while replacing file in Google Drive.'));
-    };
+        xhr.onerror = () => {
+          const err = new Error('Network error while replacing file in Google Drive.');
+          err.isNetworkError = true;
+          reject(err);
+        };
 
-    xhr.send(formData);
-  });
+        xhr.send(formData);
+      });
+    },
+    () => replaceDriveFileRtdb({ fileId, file, title, description, onProgress })
+  );
 }
 
 export async function transitionDriveFileWorkflow({ fileId, action, visibility, remarks }) {
@@ -243,10 +264,7 @@ export async function fetchEmployeePreviewBlobUrl(fileId, download = false) {
       const blob = await response.blob();
       return URL.createObjectURL(blob);
     },
-    () =>
-      download
-        ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`
-        : `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`
+    () => fetchDrivePreviewUrlRtdb(fileId, download)
   );
 }
 

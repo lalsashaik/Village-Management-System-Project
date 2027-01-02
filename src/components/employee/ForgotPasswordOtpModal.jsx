@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,9 +19,12 @@ import {
   requestPasswordResetOtpApi,
   verifyPasswordResetOtpApi,
 } from '../../services/employeeDirectoryApiService';
+import { canUseApiBackend } from '../../services/employeeRtdbFallback';
+import { useEmployeeAuth } from '../../context/EmployeeAuthContext';
 
 export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, onCompleted }) {
-  const [step, setStep] = useState('identifier'); // 'identifier' | 'otp' | 'password' | 'done'
+  const { requestPasswordReset } = useEmployeeAuth();
+  const [step, setStep] = useState('identifier'); // 'identifier' | 'otp' | 'password' | 'email_sent' | 'done'
   const [identifier, setIdentifier] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [senderEmail, setSenderEmail] = useState('lalsacomputers@gmail.com');
@@ -78,6 +82,13 @@ export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, 
 
     setBusy(true);
     try {
+      if (!canUseApiBackend()) {
+        const res = await requestPasswordReset(cleanId);
+        setMaskedEmail(res.email || '');
+        setStatusMsg(res.message);
+        setStep('email_sent');
+        return;
+      }
       const res = await requestPasswordResetOtpApi(cleanId);
       setMaskedEmail(res.maskedEmail || '');
       if (res.senderEmail) setSenderEmail(res.senderEmail);
@@ -86,6 +97,19 @@ export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, 
       setOtp('');
       setStep('otp');
     } catch (err) {
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('not reachable') || msg.includes('failed to fetch') || msg.includes('unexpected token')) {
+        try {
+          const res = await requestPasswordReset(cleanId);
+          setMaskedEmail(res.email || '');
+          setStatusMsg(res.message);
+          setStep('email_sent');
+          return;
+        } catch (fbErr) {
+          setError(fbErr.message || 'Unable to send password reset email.');
+          return;
+        }
+      }
       setError(err.message || 'Failed to send 6-digit OTP.');
     } finally {
       setBusy(false);
@@ -152,9 +176,9 @@ export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, 
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="otp-reset-title"
@@ -432,6 +456,32 @@ export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, 
             </form>
           )}
 
+          {/* STEP 3B: Firebase Auth Password Reset Link Sent (Static Hosting) */}
+          {step === 'email_sent' && (
+            <div className="space-y-4 text-center py-2">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-sky-100 text-[#0B4EA2]">
+                <Mail className="h-8 w-8" />
+              </div>
+              <div>
+                <h4 className="text-base font-extrabold text-slate-900">
+                  Official Reset Link Sent
+                </h4>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  {statusMsg ||
+                    `A secure Firebase password reset link has been sent to ${maskedEmail || 'your official email'}. Open the link in your inbox (or spam folder) to set your new password.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onClose?.()}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0B4EA2] px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-[#083D80]"
+              >
+                <span>Return to Login</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           {/* STEP 4: Completed */}
           {step === 'done' && (
             <div className="space-y-4 text-center py-2">
@@ -462,6 +512,7 @@ export function ForgotPasswordOtpModal({ open, initialIdentifier = '', onClose, 
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

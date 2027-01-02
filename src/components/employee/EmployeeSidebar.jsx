@@ -16,13 +16,15 @@ import {
   Layers,
   LayoutDashboard,
   Map as MapIcon,
+  Megaphone,
   PanelLeftClose,
   PanelLeftOpen,
+  Sparkles,
   UserCog,
   Users,
   X,
 } from 'lucide-react';
-import userPlaceholder from '../../assets/images/user-placeholder.png';
+import { NameInitialsAvatar } from '../common/NameInitialsAvatar';
 import { formatShortEmployeeName } from './EmployeeHeader';
 
 export const EMPLOYEE_NAV_TREE = [
@@ -43,6 +45,7 @@ export const EMPLOYEE_NAV_TREE = [
     icon: Landmark,
     children: [
       { id: 'admin', label: 'Administration Management', icon: Landmark },
+      { id: 'staff_profiles', label: 'Staff Profiles (Public)', icon: Users },
       { id: 'employees', label: 'Staff Management', icon: Users },
       { id: 'mapping', label: 'Location & Mapping', icon: MapIcon },
     ],
@@ -53,11 +56,13 @@ export const EMPLOYEE_NAV_TREE = [
     icon: Layers,
     children: [
       { id: 'web_management', label: 'Web Management', icon: Globe },
+      { id: 'popup_notice', label: 'Popup / Overlay Banner', icon: Megaphone },
       { id: 'events', label: 'Events', icon: CalendarDays },
       { id: 'facilities', label: 'Facilities', icon: Building2 },
       { id: 'modules', label: 'Village Data & Schemes', icon: Database },
     ],
   },
+  { id: 'site_appearance', label: 'Site Appearance', icon: Sparkles, superAdminOnly: true },
   { id: 'reports', label: 'Reports & Export', icon: BarChart3 },
   { id: 'files', label: 'Google Drive Storage', icon: HardDrive, superAdminOnly: true },
   { id: 'profile', label: 'Profile Settings', icon: UserCog },
@@ -94,7 +99,7 @@ export function EmployeeSidebar({
 
   const visibleTree = useMemo(() => {
     const canViewLeaf = (item) =>
-      allowedSet.has(item.id) && (!item.superAdminOnly || isSuperAdmin);
+      (isSuperAdmin || allowedSet.has(item.id)) && (!item.superAdminOnly || isSuperAdmin);
 
     return EMPLOYEE_NAV_TREE.map((entry) => {
       if (!entry.children) {
@@ -144,10 +149,14 @@ export function EmployeeSidebar({
             aria-label={`Profile: ${fullName}`}
             className="cursor-pointer rounded-full ring-2 ring-emerald-200 transition-transform hover:scale-105"
           >
-            <img
-              src={employee.photoUrl || userPlaceholder}
+            <NameInitialsAvatar
+              name={fullName}
+              gender={employee.gender}
+              photoUrl={employee.photoUrl}
+              driveFileId={employee.driveFileId}
               alt={fullName}
-              className="h-9 w-9 rounded-full object-cover bg-white"
+              className="h-9 w-9 rounded-full"
+              textClassName="text-xs"
             />
           </button>
         </div>
@@ -164,10 +173,14 @@ export function EmployeeSidebar({
           }}
           className="flex w-full items-center gap-2.5 rounded-xl border border-[#E2E8F0] bg-white p-2.5 text-left transition-colors hover:border-[#166534]/40 cursor-pointer"
         >
-          <img
-            src={employee.photoUrl || userPlaceholder}
+          <NameInitialsAvatar
+            name={fullName}
+            gender={employee.gender}
+            photoUrl={employee.photoUrl}
+            driveFileId={employee.driveFileId}
             alt={fullName}
-            className="h-10 w-10 shrink-0 rounded-full border border-emerald-200 object-cover bg-white"
+            className="h-10 w-10 rounded-full border border-emerald-200"
+            textClassName="text-xs"
           />
           <div className="min-w-0 flex-1 leading-tight">
             <p className="truncate text-xs font-extrabold text-[#1E293B]">{fullName}</p>
@@ -345,7 +358,7 @@ export function EmployeeSidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/55"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

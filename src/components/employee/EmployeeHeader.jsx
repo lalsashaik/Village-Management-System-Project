@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Clock, LogOut, Menu, UserCog } from 'lucide-react';
 import apLogo from '../../assets/images/aplogo.png';
-import userPlaceholder from '../../assets/images/user-placeholder.png';
+import { NameInitialsAvatar } from '../common/NameInitialsAvatar';
 
 export function formatShortEmployeeName(fullName, email) {
   const clean = String(fullName || '').trim();
@@ -100,10 +100,14 @@ export function EmployeeHeader({ employee, onSignOut, onToggleSidebar, onNavigat
               aria-haspopup="menu"
               className="flex items-center gap-2.5 rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-left transition-colors hover:border-[#166534]/40 hover:bg-white cursor-pointer"
             >
-              <img
-                src={employee.photoUrl || userPlaceholder}
+              <NameInitialsAvatar
+                name={employee.displayName || shortName}
+                gender={employee.gender}
+                photoUrl={employee.photoUrl}
+                driveFileId={employee.driveFileId}
                 alt={shortName}
-                className="h-9 w-9 shrink-0 rounded-full border border-emerald-200 object-cover bg-white"
+                className="h-9 w-9 rounded-full border border-emerald-200"
+                textClassName="text-xs"
               />
               <div className="hidden min-w-0 sm:block leading-tight">
                 <p className="truncate text-xs font-extrabold text-[#1E293B]">{shortName}</p>
@@ -125,10 +129,14 @@ export function EmployeeHeader({ employee, onSignOut, onToggleSidebar, onNavigat
               >
                 <div className="border-b border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <img
-                      src={employee.photoUrl || userPlaceholder}
+                    <NameInitialsAvatar
+                      name={employee.displayName || shortName}
+                      gender={employee.gender}
+                      photoUrl={employee.photoUrl}
+                      driveFileId={employee.driveFileId}
                       alt={employee.displayName}
-                      className="h-11 w-11 shrink-0 rounded-full border border-emerald-200 object-cover bg-white"
+                      className="h-11 w-11 rounded-full border border-emerald-200"
+                      textClassName="text-sm"
                     />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-bold text-[#1E293B]">

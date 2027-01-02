@@ -1,5 +1,12 @@
 import { auth } from '../config/firebase';
+import { translateTextsResilient } from '../utils/clientTeluguTranslate';
 import {
+  openAdvertisementCashReceiptPrint,
+  openAdvertisementPermissionSlipPrint,
+  openAdvertisementRegisterPrint,
+} from '../utils/citizenReceiptPrint';
+import {
+  canUseApiBackend,
   fetchEmployeeAdvertisementListRtdb,
   runWithRtdbFallback,
   saveAdRemovalStatusRtdb,
@@ -7,6 +14,7 @@ import {
   submitAdVerifierDecisionRtdb,
   submitEmployeeAdvertisementRtdb,
 } from './employeeRtdbFallback';
+import { submitPublicAdvertisementRtdb } from './publicCitizenRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -60,12 +68,17 @@ async function authHeaders(extra = {}) {
 /* ==================== PUBLIC PORTAL CLIENT ==================== */
 
 export async function submitPublicAdvertisementApplication(payload) {
-  const res = await fetch(`${API_BASE}/api/advertisements/public/apply`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/advertisements/public/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseJson(res);
+    },
+    () => submitPublicAdvertisementRtdb(payload)
+  );
 }
 
 export function buildPublicAdAckPdfUrl(referenceNumber, mobileNumber) {
@@ -85,19 +98,8 @@ export function buildPublicAdCashReceiptUrl(referenceNumber, mobileNumber) {
 }
 
 export async function translateAdTextsToTelugu(texts = [], modes = {}) {
-  const cleanList = Array.from(
-    new Set(texts.map((t) => String(t || '').trim()).filter(Boolean))
-  );
-  if (cleanList.length === 0) return {};
   try {
-    const res = await fetch(`${API_BASE}/api/public/translate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts: cleanList, targetLang: 'te', modes }),
-    });
-    if (!res.ok) return {};
-    const data = await res.json();
-    return data?.translations || {};
+    return await translateTextsResilient(texts, modes);
   } catch {
     return {};
   }
@@ -193,20 +195,44 @@ export async function saveAdvertisementRemovalStatus(applicationId, payload) {
   );
 }
 
-export async function openAuthenticatedAdPdf(pathWithQuery, fallbackFilename = 'Document.pdf') {
-  const headers = await authHeaders();
-  const res = await fetch(`${API_BASE}/api${pathWithQuery}`, { headers });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Unable to generate PDF (HTTP ${res.status}).`);
+export async function openAuthenticatedAdPdf(
+  pathWithQuery,
+  fallbackFilename = 'Document.pdf',
+  fallbackCtx = null
+) {
+  if (canUseApiBackend()) {
+    try {
+      const headers = await authHeaders();
+      const res = await fetch(`${API_BASE}/api${pathWithQuery}`, { headers });
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && !ct.includes('text/html')) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const win = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fallbackFilename;
+          a.click();
+        }
+        return;
+      }
+    } catch {
+      // Fall through cleanly to client-side A4 print view
+    }
   }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const win = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!win) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fallbackFilename;
-    a.click();
+
+  if (fallbackCtx?.kind === 'register') {
+    openAdvertisementRegisterPrint(fallbackCtx.items || [], fallbackCtx.employee || {});
+    return;
   }
+  if (fallbackCtx?.kind === 'cash_receipt' && fallbackCtx.record) {
+    openAdvertisementCashReceiptPrint(fallbackCtx.record);
+    return;
+  }
+  if (fallbackCtx?.kind === 'permission_slip' && fallbackCtx.record) {
+    await openAdvertisementPermissionSlipPrint(fallbackCtx.record);
+    return;
+  }
+  throw new Error('Unable to generate PDF document.');
 }

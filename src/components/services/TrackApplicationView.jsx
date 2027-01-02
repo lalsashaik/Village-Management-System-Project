@@ -23,6 +23,12 @@ import {
   buildPublicAdAckPdfUrl,
   buildPublicAdCashReceiptUrl,
 } from '../../services/advertisementApiService';
+import { canUseApiBackend } from '../../services/employeeRtdbFallback';
+import {
+  openAdvertisementAckPrint,
+  openAdvertisementCashReceiptPrint,
+  openGenericCitizenAckPrint,
+} from '../../utils/citizenReceiptPrint';
 
 function fmtDateTime(iso) {
   if (!iso) return '';
@@ -431,34 +437,67 @@ export function TrackApplicationView({ trackedData, statusMeta, trackMobile }) {
               <span className="font-telugu text-[#166534]">అధికారిక పత్రాలు డౌన్‌లోడ్</span>
             </p>
             <div className="flex flex-wrap gap-3">
-              <a
-                href={
-                  trackedData.recordKind === 'advertisement'
-                    ? buildPublicAdAckPdfUrl(trackedData.referenceNumber, mobileForUrl)
-                    : buildCitizenAcknowledgementDownloadUrl(trackedData.referenceNumber, mobileForUrl)
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-2xs transition hover:border-[#166534] hover:bg-emerald-50 hover:text-[#166534]"
-              >
-                <Download className="h-4 w-4 text-[#166534]" />
-                <span>
-                  Acknowledgement Letter <span className="font-telugu">/ దరఖాస్తు రసీదు (PDF)</span>
-                </span>
-              </a>
-
-              {trackedData.recordKind === 'advertisement' && fee.receiptNumber && (
+              {canUseApiBackend() ? (
                 <a
-                  href={buildPublicAdCashReceiptUrl(trackedData.referenceNumber, mobileForUrl)}
+                  href={
+                    trackedData.recordKind === 'advertisement'
+                      ? buildPublicAdAckPdfUrl(trackedData.referenceNumber, mobileForUrl)
+                      : buildCitizenAcknowledgementDownloadUrl(trackedData.referenceNumber, mobileForUrl)
+                  }
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-extrabold text-amber-950 shadow-2xs transition hover:bg-amber-100"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-2xs transition hover:border-[#166534] hover:bg-emerald-50 hover:text-[#166534]"
                 >
-                  <IndianRupee className="h-4 w-4 text-amber-700" />
+                  <Download className="h-4 w-4 text-[#166534]" />
                   <span>
-                    Cash Receipt ({fee.receiptNumber}) <span className="font-telugu">/ నగదు రసీదు</span>
+                    Acknowledgement Letter <span className="font-telugu">/ దరఖాస్తు రసీదు (PDF)</span>
                   </span>
                 </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    trackedData.recordKind === 'advertisement'
+                      ? openAdvertisementAckPrint(trackedData)
+                      : openGenericCitizenAckPrint({
+                          kind: trackedData.certificateType?.name || 'Application',
+                          receipt: trackedData,
+                        })
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-extrabold text-[#1E293B] shadow-2xs transition hover:border-[#166534] hover:bg-emerald-50 hover:text-[#166534] cursor-pointer"
+                >
+                  <Download className="h-4 w-4 text-[#166534]" />
+                  <span>
+                    Acknowledgement Letter <span className="font-telugu">/ దరఖాస్తు రసీదు</span>
+                  </span>
+                </button>
+              )}
+
+              {trackedData.recordKind === 'advertisement' && fee.receiptNumber && (
+                canUseApiBackend() ? (
+                  <a
+                    href={buildPublicAdCashReceiptUrl(trackedData.referenceNumber, mobileForUrl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-extrabold text-amber-950 shadow-2xs transition hover:bg-amber-100"
+                  >
+                    <IndianRupee className="h-4 w-4 text-amber-700" />
+                    <span>
+                      Cash Receipt ({fee.receiptNumber}) <span className="font-telugu">/ నగదు రసీదు</span>
+                    </span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openAdvertisementCashReceiptPrint(trackedData)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-extrabold text-amber-950 shadow-2xs transition hover:bg-amber-100 cursor-pointer"
+                  >
+                    <IndianRupee className="h-4 w-4 text-amber-700" />
+                    <span>
+                      Cash Receipt ({fee.receiptNumber}) <span className="font-telugu">/ నగదు రసీదు</span>
+                    </span>
+                  </button>
+                )
               )}
 
               {trackedData.recordKind === 'advertisement' && trackedData.adRawStatus === 'permission_issued' && (

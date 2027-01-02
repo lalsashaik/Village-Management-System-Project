@@ -3,7 +3,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 export function extractDriveFileId(rawUrl = '') {
   const str = String(rawUrl || '').trim();
   if (!str) return '';
-  const apiMatch = str.match(/\/api\/drive\/public\/media\/([A-Za-z0-9_-]+)/);
+  const apiMatch = str.match(/\/api\/drive\/(?:public\/media|employee-media)\/([A-Za-z0-9_-]+)/);
   if (apiMatch) return apiMatch[1];
   const drivePathMatch = str.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/);
   if (drivePathMatch) return drivePathMatch[1];

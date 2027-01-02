@@ -553,6 +553,11 @@ async function fetchWebManagementCascade({ districtId, mandalId, panchayatId }) 
         ...(mNode?.pages || {}),
         ...(vNode?.pages || {}),
       },
+      siteAppearance:
+        vNode?.siteAppearance ||
+        mNode?.siteAppearance ||
+        dNode?.siteAppearance ||
+        sNode?.siteAppearance || { themeKey: 'classic' },
     };
   } catch {
     return empty;
@@ -713,6 +718,7 @@ export async function getPanchayatHomepagePackage(districtId, mandalId, panchaya
     contacts,
     facilities,
     webPages: webCascade?.pages || {},
+    siteAppearance: webCascade?.siteAppearance || { themeKey: 'classic' },
   };
 }
 

@@ -36,6 +36,7 @@ import { SectionHeaderBar } from '../../components/common/SectionHeaderBar';
 import { SchoolsEducationPage } from './SchoolsEducationPage';
 import { useAutoTranslate } from '../../hooks/useAutoTranslate';
 import { fetchPublicFacilitiesDirectory } from '../../services/portalApiService';
+import { FESTIVAL_THEMES } from '../../config/festivalThemes';
 
 const FACILITY_CATEGORY_CARDS = [
   {
@@ -282,7 +283,7 @@ function FacilityDetailModal({ item, categoryMeta, panchayatName, isTransport, o
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 p-4"
       onClick={onClose}
     >
       <div
@@ -415,6 +416,7 @@ export function FacilitiesPage() {
   const districtId = params.districtId || outlet?.district?.districtId || '';
   const mandalId = params.mandalId || outlet?.mandal?.mandalId || '';
   const panchayatId = params.panchayatId || outlet?.panchayat?.panchayatId || '';
+  const theme = outlet?.theme || FESTIVAL_THEMES.classic;
   const panchayatDisplayName = t(
     outlet?.panchayat?.panchayatName || panchayatId || 'Village',
     outlet?.panchayat?.panchayatNameTe
@@ -591,37 +593,45 @@ export function FacilitiesPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-6 sm:px-5 lg:px-6 lg:py-8">
-      {/* Top Hero Banner (Overview Only) */}
+      {/* Top Hero Banner (Overview Only — Theme-Synchronized Geometric Glow) */}
       {!selectedCategory && (
-        <section className="rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-[#14532D] via-[#166534] to-[#15803D] p-6 text-white shadow-lg sm:p-8">
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+        <section
+          className={`relative overflow-hidden rounded-3xl border border-white/25 p-5 text-white shadow-lg transition-colors duration-500 sm:p-8 ${
+            theme?.navBgClass || 'bg-gradient-to-br from-[#14532D] via-[#166534] to-[#15803D]'
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full border border-dashed border-white/20 opacity-60 vms-fest-spin"
+          />
+          <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-center lg:gap-5">
             <div className="max-w-2xl space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FCD34D]/40 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#FCD34D]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FCD34D]/40 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[#FCD34D] sm:text-[11px]">
                 <Compass className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t('Village Civic & Public Amenities')}</span>
               </span>
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+              <h1 className="text-xl font-extrabold tracking-tight sm:text-3xl">
                 {panchayatDisplayName} — {t('Facilities Directory')}
               </h1>
-              <p className="text-xs leading-relaxed text-emerald-100 sm:text-sm">
+              <p className="text-xs leading-relaxed text-white/90 sm:text-sm">
                 {t(
                   'Clear, category-wise directory distinguishing amenities inside the village from nearest connecting hubs (Banks & ATMs, Post Office, Schools, Bus Stands, Railway Stations, Airport, Health & Agriculture).'
                 )}
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center">
-              <div className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3 text-center backdrop-blur-xs">
-                <p className="text-2xl font-extrabold text-[#FCD34D]">
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
+              <div className="rounded-2xl border border-white/20 bg-white/12 px-4 py-2.5 text-center backdrop-blur-xs sm:px-5 sm:py-3">
+                <p className="text-xl font-extrabold text-[#FCD34D] sm:text-2xl">
                   {FACILITY_CATEGORY_CARDS.length}
                 </p>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-white/90 sm:text-[11px]">
                   {t('Categories')}
                 </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 px-5 py-3 text-center backdrop-blur-xs">
-                <p className="text-2xl font-extrabold text-white">{totalFacilitiesCount}</p>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-100">
+              <div className="rounded-2xl border border-white/20 bg-white/12 px-4 py-2.5 text-center backdrop-blur-xs sm:px-5 sm:py-3">
+                <p className="text-xl font-extrabold text-white sm:text-2xl">{totalFacilitiesCount}</p>
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-white/90 sm:text-[11px]">
                   {t('Facilities Listed')}
                 </p>
               </div>
@@ -644,7 +654,7 @@ export function FacilitiesPage() {
         </div>
       ) : !selectedCategory ? (
         /* ==================== CATEGORY DIRECTORY CARDS ==================== */
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {FACILITY_CATEGORY_CARDS.map((card) => {
             const Icon = card.icon;
             const catList = Array.isArray(byCategory[card.key]) ? byCategory[card.key] : [];
@@ -656,37 +666,41 @@ export function FacilitiesPage() {
                 key={card.key}
                 type="button"
                 onClick={() => selectCategory(card.key)}
-                className={`group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 text-left shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#166534]/55 hover:shadow-md cursor-pointer ${
+                className={`vms-card-pro group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white/95 p-3.5 text-left shadow-2xs backdrop-blur-xs hover:border-[#166534]/50 sm:p-5 cursor-pointer ${
                   card.fullWidth ? 'sm:col-span-2 lg:col-span-3' : ''
                 }`}
               >
-                <div className={card.fullWidth ? 'flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between' : ''}>
-                  <div className={card.fullWidth ? 'flex items-start gap-4' : ''}>
+                <div className={card.fullWidth ? 'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between' : 'flex items-center gap-3.5 sm:block'}>
+                  <div className={card.fullWidth ? 'flex items-center gap-3.5 sm:items-start sm:gap-4' : 'flex min-w-0 flex-1 items-center gap-3.5 sm:block'}>
                     <div
-                      className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-transform group-hover:scale-105 ${card.accentBg}`}
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition-transform group-hover:scale-105 sm:h-12 sm:w-12 ${card.accentBg}`}
                     >
-                      <Icon className="h-6 w-6" aria-hidden="true" />
+                      <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
                     </div>
 
-                    <div className={card.fullWidth ? '' : 'mt-4'}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h2 className="text-base font-extrabold text-[#1E293B] group-hover:text-[#166534] sm:text-lg">
+                    <div className={card.fullWidth ? 'min-w-0 flex-1' : 'min-w-0 flex-1 sm:mt-4'}>
+                      <div className="flex items-center justify-between gap-2">
+                        <h2 className="text-sm font-extrabold text-[#1E293B] group-hover:text-[#166534] sm:text-lg">
                           {t(card.title)}
                         </h2>
                         {!card.fullWidth && (
-                          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#166534]">
+                          <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-[#166534]">
                             {catList.length}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#64748B]">
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#64748B] sm:mt-1 sm:line-clamp-none sm:text-xs">
                         {t(card.description)}
                       </p>
                     </div>
                   </div>
 
+                  {!card.fullWidth && (
+                    <ArrowRight className="h-4 w-4 shrink-0 text-[#166534] sm:hidden" aria-hidden="true" />
+                  )}
+
                   {card.fullWidth && (
-                    <div className="flex shrink-0 items-center gap-3">
+                    <div className="hidden shrink-0 items-center gap-3 sm:flex">
                       <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-[#166534]">
                         {catList.length} {t(catList.length === 1 ? 'Facility' : 'Facilities')}
                       </span>
@@ -699,7 +713,7 @@ export function FacilitiesPage() {
                 </div>
 
                 {!card.fullWidth && (
-                  <div className="mt-5 flex items-center justify-between border-t border-[#E2E8F0] pt-3 text-xs">
+                  <div className="mt-5 hidden items-center justify-between border-t border-[#E2E8F0] pt-3 text-xs sm:flex">
                     <span className="font-semibold text-[#64748B]">
                       {inCount > 0 ? `${inCount} ${t('In Village')}` : ''}
                       {inCount > 0 && nearCount > 0 ? ' • ' : ''}

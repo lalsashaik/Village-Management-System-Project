@@ -10,6 +10,7 @@ import {
   deleteWebCarouselSlideRtdb,
   deleteWebContactRtdb,
   deleteWebFacilityRtdb,
+  deleteWebPopupBannerRtdb,
   deleteWebTickerRtdb,
   fetchAnalyticsOverviewRtdb,
   fetchCentralModuleRecordsRtdb,
@@ -20,6 +21,7 @@ import {
   fetchScopedReportRtdb,
   fetchVerificationQueueRtdb,
   fetchWebManagementStateRtdb,
+  fetchWebPopupBannerRtdb,
   runWithRtdbFallback,
   saveCentralModuleRecordRtdb,
   saveEmployeeAboutPanchayatRtdb,
@@ -28,8 +30,12 @@ import {
   saveWebFacilityRtdb,
   saveWebOverviewRtdb,
   saveWebPageRtdb,
+  saveWebPopupBannerRtdb,
+  saveWebSiteAppearanceRtdb,
   saveWebTickerRtdb,
   transitionComplaintRecordRtdb,
+  uploadVillageGalleryImageRtdb,
+  uploadWebCarouselSlideRtdb,
 } from './employeeRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
@@ -413,11 +419,7 @@ export async function uploadWebCarouselSlide({ formData }) {
       if (!res.ok) throw new Error(data.error || `Failed to upload carousel slide (HTTP ${res.status}).`);
       return data.slide;
     },
-    () => {
-      throw new Error(
-        'Uploading new Carousel images to Google Drive requires the Express Drive backend (run locally via `npm run dev` or deploy `render.yaml` and set VITE_API_BASE_URL).'
-      );
-    }
+    () => uploadWebCarouselSlideRtdb(formData)
   );
 }
 
@@ -456,11 +458,7 @@ export async function uploadVillageGalleryImage({ formData }) {
       if (!res.ok) throw new Error(data.error || `Failed to upload gallery photo (HTTP ${res.status}).`);
       return data.item;
     },
-    () => {
-      throw new Error(
-        'Uploading new Gallery images to Google Drive requires the Express Drive backend (run locally via `npm run dev` or deploy `render.yaml` and set VITE_API_BASE_URL).'
-      );
-    }
+    () => uploadVillageGalleryImageRtdb(formData)
   );
 }
 
@@ -515,6 +513,57 @@ export async function saveWebHomepageOverviewApi(payload) {
       return data.overview;
     },
     () => saveWebOverviewRtdb(payload)
+  );
+}
+
+export async function saveWebSiteAppearanceApi(payload) {
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/site-appearance', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      return data.siteAppearance;
+    },
+    () => saveWebSiteAppearanceRtdb(payload)
+  );
+}
+
+export async function fetchWebPopupBannerApi(scopeParams = {}) {
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      const data = await requestPortalApi(`/web-management/popup-banner?${params.toString()}`);
+      return data?.popupBanner || null;
+    },
+    () => fetchWebPopupBannerRtdb(scopeParams)
+  );
+}
+
+export async function saveWebPopupBannerApi(formData) {
+  return runWithRtdbFallback(
+    async () => {
+      const data = await requestPortalApi('/web-management/popup-banner', {
+        method: 'POST',
+        body: formData,
+      });
+      return data.popupBanner;
+    },
+    () => saveWebPopupBannerRtdb(formData)
+  );
+}
+
+export async function deleteWebPopupBannerApi(scopeParams = {}) {
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams();
+      Object.entries(scopeParams).forEach(([k, v]) => v && params.set(k, v));
+      return requestPortalApi(`/web-management/popup-banner?${params.toString()}`, {
+        method: 'DELETE',
+      });
+    },
+    () => deleteWebPopupBannerRtdb(scopeParams)
   );
 }
 

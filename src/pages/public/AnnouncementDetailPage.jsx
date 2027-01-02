@@ -16,7 +16,8 @@ import {
 import { Loading } from '../../components/common/Loading';
 import { Button } from '../../components/common/Button';
 import { useOptionalPanchayatContext } from '../../hooks/useOptionalPanchayatContext';
-import { fetchPublicAnnouncements } from '../../services/editorialService';
+import { useAutoTranslate } from '../../hooks/useAutoTranslate';
+import { fetchPublicAnnouncements, fetchPublicNewsEvents } from '../../services/editorialService';
 import { getDriveFallbackThumbnailUrl, resolvePublicMediaUrl } from '../../utils/mediaUrl';
 
 function formatDateLabel(iso) {
@@ -34,6 +35,7 @@ export function AnnouncementDetailPage() {
   const { recordId } = useParams();
   const navigate = useNavigate();
   const ctx = useOptionalPanchayatContext();
+  const { t } = useAutoTranslate();
 
   const [state, setState] = useState({ loading: true, item: null });
 
@@ -44,8 +46,24 @@ export function AnnouncementDetailPage() {
   const loadDetail = useCallback(
     async ({ silent = false } = {}) => {
       try {
-        const res = await fetchPublicAnnouncements();
-        const found = (res.items || []).find(
+        const ctxItems = [
+          ...(Array.isArray(ctx?.data?.notifications) ? ctx.data.notifications : []),
+          ...(Array.isArray(ctx?.data?.newsEvents) ? ctx.data.newsEvents : []),
+        ];
+        const fromCtx = ctxItems.find(
+          (i) => i.recordId === recordId || i.notificationId === recordId
+        );
+        if (fromCtx) {
+          setState({ loading: false, item: fromCtx });
+          return;
+        }
+
+        const [annRes, newsRes] = await Promise.all([
+          fetchPublicAnnouncements(),
+          fetchPublicNewsEvents(),
+        ]);
+        const merged = [...(annRes.items || []), ...(newsRes.items || [])];
+        const found = merged.find(
           (i) => i.recordId === recordId || i.notificationId === recordId
         );
         setState({ loading: false, item: found || null });
@@ -53,7 +71,7 @@ export function AnnouncementDetailPage() {
         if (!silent) setState({ loading: false, item: null });
       }
     },
-    [recordId]
+    [recordId, ctx?.data?.notifications, ctx?.data?.newsEvents]
   );
 
   useEffect(() => {
@@ -129,7 +147,7 @@ export function AnnouncementDetailPage() {
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           </button>
           <h1 className="text-2xl font-extrabold tracking-tight text-[#1E293B] sm:text-3xl">
-            {item.title}
+            {t(item.title, item.titleTe)}
           </h1>
         </div>
 
@@ -169,9 +187,9 @@ export function AnnouncementDetailPage() {
           </div>
         </div>
 
-        {item.description && (
+        {(item.description || item.descriptionTe) && (
           <div className="mt-6 whitespace-pre-line text-base leading-relaxed text-[#334155]">
-            {item.description}
+            {t(item.description, item.descriptionTe)}
           </div>
         )}
 

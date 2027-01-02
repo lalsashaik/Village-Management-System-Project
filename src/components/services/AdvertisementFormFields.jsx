@@ -91,8 +91,10 @@ export function useAdBilingualTranslation(form, setForm, dirtyTe) {
     }
     if (texts.length === 0) return undefined;
 
+    let cancelled = false;
     const timer = window.setTimeout(async () => {
       const map = await translateAdTextsToTelugu(texts, modes);
+      if (cancelled) return;
       setForm((prev) => ({
         ...prev,
         organizationNameTe:
@@ -120,9 +122,12 @@ export function useAdBilingualTranslation(form, setForm, dirtyTe) {
             ? map[prev.otherMaterialNote.trim()] || prev.otherMaterialNoteTe
             : prev.otherMaterialNoteTe,
       }));
-    }, 450);
+    }, 380);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [
     form.applicantCategory,
     form.organizationName,

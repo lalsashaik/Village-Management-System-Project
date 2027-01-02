@@ -11,6 +11,14 @@ import {
   submitVerifierDecisionRtdb,
   updateAdminCertificateSettingsRtdb,
 } from './employeeRtdbFallback';
+import {
+  submitCitizenAppointmentRtdb,
+  submitCitizenFeedbackRtdb,
+  submitPublicComplaintRtdb,
+  submitPublicServiceRequestRtdb,
+  trackCitizenApplicationRtdb,
+  verifyPublicCertificateNumberRtdb,
+} from './publicCitizenRtdbFallback';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
@@ -102,39 +110,59 @@ export async function fetchPublicCertificateCatalog() {
 }
 
 export async function submitPublicServiceRequest(payload) {
-  const res = await fetch(`${API_BASE}/api/certificates/public/service-request`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/certificates/public/service-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => submitPublicServiceRequestRtdb(payload)
+  );
 }
 
 export async function submitPublicComplaint(payload) {
-  const res = await fetch(`${API_BASE}/api/services/public/complaint`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/services/public/complaint`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => submitPublicComplaintRtdb(payload)
+  );
 }
 
 export async function submitCitizenAppointment(payload) {
-  const res = await fetch(`${API_BASE}/api/services/public/appointment`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/services/public/appointment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => submitCitizenAppointmentRtdb(payload)
+  );
 }
 
 export async function submitCitizenFeedback(payload) {
-  const res = await fetch(`${API_BASE}/api/services/public/feedback`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(`${API_BASE}/api/services/public/feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return parseApiJson(res);
+    },
+    () => submitCitizenFeedbackRtdb(payload)
+  );
 }
 
 export async function submitCitizenCertificateForm(formData) {
@@ -146,12 +174,17 @@ export async function submitCitizenCertificateForm(formData) {
 }
 
 export async function trackCitizenApplication(referenceNumber, mobileNumber) {
-  const params = new URLSearchParams({
-    referenceNumber: String(referenceNumber || '').trim(),
-    mobileNumber: String(mobileNumber || '').trim(),
-  });
-  const res = await fetch(`${API_BASE}/api/certificates/public/track?${params.toString()}`);
-  return parseApiJson(res);
+  return runWithRtdbFallback(
+    async () => {
+      const params = new URLSearchParams({
+        referenceNumber: String(referenceNumber || '').trim(),
+        mobileNumber: String(mobileNumber || '').trim(),
+      });
+      const res = await fetch(`${API_BASE}/api/certificates/public/track?${params.toString()}`);
+      return parseApiJson(res);
+    },
+    () => trackCitizenApplicationRtdb(referenceNumber, mobileNumber)
+  );
 }
 
 export async function resubmitCitizenDocumentsForm(formData) {
@@ -179,10 +212,15 @@ export function buildCitizenAcknowledgementDownloadUrl(referenceNumber, mobileNu
 }
 
 export async function verifyPublicCertificateNumber(certificateNumber) {
-  const res = await fetch(
-    `${API_BASE}/api/certificates/public/verify/${encodeURIComponent(String(certificateNumber || '').trim())}`
+  return runWithRtdbFallback(
+    async () => {
+      const res = await fetch(
+        `${API_BASE}/api/certificates/public/verify/${encodeURIComponent(String(certificateNumber || '').trim())}`
+      );
+      return parseApiJson(res);
+    },
+    () => verifyPublicCertificateNumberRtdb(certificateNumber)
   );
-  return parseApiJson(res);
 }
 
 /* ==================== EMPLOYEE WORKFLOW CLIENT ==================== */

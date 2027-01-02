@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { equalTo, orderByChild, query, ref } from 'firebase/database';
 import { database } from '../../config/firebase';
 import { useRealtimeSync } from '../../hooks/useRealtimeSync';
@@ -183,13 +184,14 @@ export function GalleryPage() {
       )}
 
       {/* Lightbox Modal with Prev / Next */}
-      {activePhoto && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
-          onClick={() => setActiveIndex(null)}
-        >
+      {activePhoto &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/90 p-4"
+            onClick={() => setActiveIndex(null)}
+          >
           <button
             type="button"
             onClick={() => setActiveIndex(null)}
@@ -253,8 +255,9 @@ export function GalleryPage() {
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

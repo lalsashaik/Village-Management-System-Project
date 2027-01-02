@@ -58,6 +58,15 @@ import {
   buildPublicAdAckPdfUrl,
   submitPublicAdvertisementApplication,
 } from '../../services/advertisementApiService';
+import { canUseApiBackend } from '../../services/employeeRtdbFallback';
+import {
+  FALLBACK_NOC_CERTIFICATE,
+  isNocCertificateItem,
+} from '../../services/publicCitizenRtdbFallback';
+import {
+  openAdvertisementAckPrint,
+  openGenericCitizenAckPrint,
+} from '../../utils/citizenReceiptPrint';
 import {
   AdvertisementFormFields,
   INITIAL_AD_DIRTY_TE,
@@ -396,12 +405,24 @@ export function CitizenServicesPage() {
 
   useEffect(() => {
     const paramTab = searchParams.get('tab') || (searchParams.get('verify') ? 'verify' : null);
-    setActiveTab(SERVICE_TABS.some((t) => t.id === paramTab) ? paramTab : null);
+    const paramItem = searchParams.get('item') || '';
+    const validTab = SERVICE_TABS.some((t) => t.id === paramTab) ? paramTab : null;
+    setActiveTab(validTab);
+    if (validTab === 'service_request' && paramItem) {
+      setSelectedServiceId(paramItem);
+      setSrFormOpen(true);
+    } else {
+      setSrFormOpen(false);
+      if (!paramItem) {
+        setSrReceipt(null);
+      }
+    }
   }, [searchParams]);
 
   const selectServiceTab = (tabId) => {
     setActiveTab(tabId);
     const next = new URLSearchParams(searchParams);
+    next.delete('item');
     if (!tabId) {
       next.delete('tab');
       next.delete('verify');
@@ -409,6 +430,43 @@ export function CitizenServicesPage() {
       next.set('tab', tabId);
     }
     setSearchParams(next);
+  };
+
+  const openServiceRequestForm = (itemId) => {
+    setSelectedServiceId(itemId);
+    setSrReceipt(null);
+    setSrError(null);
+    setSrFormOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'service_request');
+    next.set('item', itemId);
+    setSearchParams(next);
+    setTimeout(() => {
+      requestFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
+
+  const handleSingleBack = () => {
+    const hasHistory = typeof window !== 'undefined' && (window.history.state?.idx || 0) > 0;
+    if (activeTab === 'service_request' && (srFormOpen || srReceipt)) {
+      setSrReceipt(null);
+      setSrError(null);
+      setSrFormOpen(false);
+      if (searchParams.get('item') && hasHistory) {
+        navigate(-1);
+        return;
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete('item');
+      next.set('tab', 'service_request');
+      setSearchParams(next);
+      return;
+    }
+    if ((searchParams.get('tab') || searchParams.get('verify')) && hasHistory) {
+      navigate(-1);
+      return;
+    }
+    selectServiceTab(null);
   };
 
   // Dynamic Firebase catalogs (Certificates + Public Services + Departments)
@@ -616,7 +674,7 @@ export function CitizenServicesPage() {
     }
   }, [initialVerify, handleVerifyCertificate]);
 
-  // Combined Certificates & Services list for Service Request tab
+  // Combined Certificates & Services list for Service Request tab (ONLY NOC active)
   const unifiedCatalogItems = useMemo(() => {
     const toList = (val) => {
       if (Array.isArray(val)) return val.map((x) => String(x || '').trim()).filter(Boolean);
@@ -624,7 +682,7 @@ export function CitizenServicesPage() {
       return [];
     };
 
-    const combined = [
+    const rawCombined = [
       ...certTypes.map((c) => ({
         id: c.typeId,
         kind: 'Certificate',
@@ -647,9 +705,29 @@ export function CitizenServicesPage() {
       })),
     ];
 
+    if (!rawCombined.some((item) => isNocCertificateItem(item))) {
+      rawCombined.unshift({
+        id: FALLBACK_NOC_CERTIFICATE.typeId,
+        kind: 'Certificate',
+        name: FALLBACK_NOC_CERTIFICATE.name,
+        category: FALLBACK_NOC_CERTIFICATE.category,
+        description: FALLBACK_NOC_CERTIFICATE.description,
+        eligibility: FALLBACK_NOC_CERTIFICATE.eligibility,
+        requiredDocuments: FALLBACK_NOC_CERTIFICATE.requiredDocuments,
+        processingDays: FALLBACK_NOC_CERTIFICATE.processingDays,
+      });
+    }
+
+    const withActive = rawCombined
+      .map((item) => ({
+        ...item,
+        isActive: isNocCertificateItem(item),
+      }))
+      .sort((a, b) => Number(b.isActive) - Number(a.isActive));
+
     const q = catalogSearch.trim().toLowerCase();
-    if (!q) return combined;
-    return combined.filter((item) =>
+    if (!q) return withActive;
+    return withActive.filter((item) =>
       `${item.name} ${item.category} ${item.description} ${item.kind}`.toLowerCase().includes(q)
     );
   }, [certTypes, publicServices, catalogSearch]);
@@ -966,7 +1044,7 @@ export function CitizenServicesPage() {
       <section className="py-6 sm:py-8">
         <div className="mx-auto max-w-[1440px] space-y-6 px-3 sm:px-5 lg:px-6">
           {!activeTab ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
               {SERVICE_TABS.map((tab) => {
                 const IconComp = tab.icon;
                 return (
@@ -974,26 +1052,30 @@ export function CitizenServicesPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => selectServiceTab(tab.id)}
-                    className="group flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white/95 p-5 text-left shadow-2xs transition-all duration-200 hover:-translate-y-1 hover:border-[#166534]/50 hover:shadow-lg cursor-pointer"
+                    className="vms-card-pro group flex flex-row items-center justify-between gap-3.5 rounded-2xl border border-[#E2E8F0] bg-white/95 p-3.5 text-left shadow-2xs backdrop-blur-xs hover:border-[#166534]/45 sm:flex-col sm:items-stretch sm:justify-between sm:p-5 cursor-pointer"
                   >
-                    <div>
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] transition-colors group-hover:bg-[#166534] group-hover:text-white">
+                    <div className="flex min-w-0 items-center gap-3.5 sm:block">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-50 to-teal-100/70 text-[#166534] ring-1 ring-emerald-200/70 transition-all duration-200 group-hover:scale-105 group-hover:from-[#14532D] group-hover:to-[#166534] group-hover:text-white group-hover:ring-transparent">
                         <IconComp className="h-5 w-5" aria-hidden="true" />
                       </div>
-                      <h2 className="mt-4 text-lg font-extrabold text-[#1E293B] group-hover:text-[#166534]">
-                        {tab.label}
-                      </h2>
-                      <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
-                        {tab.description}
-                      </p>
+                      <div className="min-w-0 sm:mt-4">
+                        <h2 className="text-sm font-extrabold leading-snug text-[#1E293B] group-hover:text-[#166534] sm:text-lg">
+                          {tab.label}
+                        </h2>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-[#64748B] sm:mt-1.5 sm:line-clamp-none sm:text-xs">
+                          {tab.description}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="mt-5 flex items-center justify-between border-t border-[#E2E8F0] pt-3 text-xs font-bold text-[#166534]">
-                      <span>Open Service</span>
-                      <ArrowRight
-                        className="h-4 w-4 transition-transform group-hover:translate-x-1"
-                        aria-hidden="true"
-                      />
+                    <div className="shrink-0 sm:mt-5 sm:flex sm:items-center sm:justify-between sm:border-t sm:border-[#E2E8F0] sm:pt-3 text-xs font-bold text-[#166534]">
+                      <span className="hidden sm:inline">Open Service</span>
+                      <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-[#166534] transition-colors group-hover:bg-[#166534] group-hover:text-white sm:h-auto sm:w-auto sm:bg-transparent sm:p-0 sm:group-hover:bg-transparent sm:group-hover:text-[#166534]">
+                        <ArrowRight
+                          className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </span>
                     </div>
                   </button>
                 );
@@ -1003,7 +1085,7 @@ export function CitizenServicesPage() {
             <div className="flex items-center gap-3 border-b border-emerald-900/10 pb-3">
               <button
                 type="button"
-                onClick={() => selectServiceTab(null)}
+                onClick={handleSingleBack}
                 aria-label="Back"
                 title="Back"
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-white text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
@@ -1011,7 +1093,9 @@ export function CitizenServicesPage() {
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               </button>
               <h2 className="text-lg font-extrabold text-[#1E293B] sm:text-xl">
-                {SERVICE_TABS.find((t) => t.id === activeTab)?.label}
+                {activeTab === 'service_request' && srFormOpen
+                  ? 'Citizen Service Request Form (NOC)'
+                  : SERVICE_TABS.find((t) => t.id === activeTab)?.label}
               </h2>
             </div>
           )}
@@ -1024,8 +1108,9 @@ export function CitizenServicesPage() {
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-[#14532D] flex items-start gap-2">
                     <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-[#166534]" />
                     <span>
-                      <strong>Citizen Service Request Workflow:</strong> Browse available Certificates &amp; Services below and click{' '}
-                      <strong>Fill Service Request</strong> on any card to open the application form.
+                      <strong>Citizen Service Request Workflow:</strong> Currently only{' '}
+                      <strong>Gram Panchayat NOC (No Objection Certificate)</strong> is active for online submission. Click{' '}
+                      <strong>Fill Service Request</strong> on the active NOC card below to open the form.
                     </span>
                   </div>
 
@@ -1053,16 +1138,32 @@ export function CitizenServicesPage() {
                         {unifiedCatalogItems.map((item) => (
                           <article
                             key={item.id}
-                            className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-2xs transition-all hover:border-[#166534]/50 hover:shadow-md"
+                            className={`flex flex-col justify-between rounded-2xl border p-5 shadow-2xs transition-all ${
+                              item.isActive
+                                ? 'border-emerald-300 bg-white hover:border-[#166534] hover:shadow-md'
+                                : 'border-[#E2E8F0] bg-slate-50/85 opacity-75'
+                            }`}
                           >
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#166534]">
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                                    item.isActive
+                                      ? 'border-emerald-200 bg-emerald-50 text-[#166534]'
+                                      : 'border-slate-200 bg-slate-100 text-slate-500'
+                                  }`}
+                                >
                                   {item.kind} &bull; {item.category}
                                 </span>
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#64748B]">
-                                  <Clock className="h-3 w-3 text-[#D97706]" />~{item.processingDays}d
-                                </span>
+                                {item.isActive ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-[#166534]">
+                                    <Clock className="h-3 w-3 text-[#D97706]" /> Active &bull; ~{item.processingDays}d
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                    <Lock className="h-3 w-3" /> Inactive
+                                  </span>
+                                )}
                               </div>
                               <h3 className="mt-2.5 text-sm font-extrabold text-[#1E293B]">
                                 {item.name}
@@ -1083,23 +1184,27 @@ export function CitizenServicesPage() {
                               )}
                             </div>
                             <div className="mt-4 border-t border-[#E2E8F0] pt-3">
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                className="w-full"
-                                rightIcon={ArrowRight}
-                                onClick={() => {
-                                  setSelectedServiceId(item.id);
-                                  setSrReceipt(null);
-                                  setSrError(null);
-                                  setSrFormOpen(true);
-                                  setTimeout(() => {
-                                    requestFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                                  }, 40);
-                                }}
-                              >
-                                Fill Service Request
-                              </Button>
+                              {item.isActive ? (
+                                <Button
+                                  size="sm"
+                                  variant="primary"
+                                  className="w-full"
+                                  rightIcon={ArrowRight}
+                                  onClick={() => openServiceRequestForm(item.id)}
+                                >
+                                  Fill Service Request
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  className="w-full opacity-60 cursor-not-allowed"
+                                  leftIcon={Lock}
+                                  disabled
+                                >
+                                  Currently Inactive
+                                </Button>
+                              )}
                             </div>
                           </article>
                         ))}
@@ -1144,17 +1249,28 @@ export function CitizenServicesPage() {
                         </p>
                       </div>
                       <div className="flex flex-wrap justify-center gap-3">
-                        <a
-                          href={buildCitizenAcknowledgementDownloadUrl(
-                            srReceipt.serviceRequestNumber,
-                            srReceipt.citizenDetails?.mobileNumber || srForm.mobileNumber || trackMobile
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
-                        >
-                          <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
-                        </a>
+                        {canUseApiBackend() ? (
+                          <a
+                            href={buildCitizenAcknowledgementDownloadUrl(
+                              srReceipt.serviceRequestNumber,
+                              srReceipt.citizenDetails?.mobileNumber || srForm.mobileNumber || trackMobile
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                          >
+                            <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                          </a>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            leftIcon={Download}
+                            onClick={() => openGenericCitizenAckPrint({ kind: 'NOC Service Request', receipt: srReceipt })}
+                          >
+                            Download / Print Acknowledgement
+                          </Button>
+                        )}
                         <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
                           Print
                         </Button>
@@ -1163,9 +1279,9 @@ export function CitizenServicesPage() {
                           variant="secondary"
                           leftIcon={Search}
                           onClick={() => {
-                            setActiveTab('track');
                             setSrReceipt(null);
                             setSrFormOpen(false);
+                            selectServiceTab('track');
                             setTimeout(() => handleTrackSubmit(), 50);
                           }}
                         >
@@ -1174,40 +1290,21 @@ export function CitizenServicesPage() {
                         <Button
                           size="sm"
                           variant="secondary"
-                          leftIcon={ArrowLeft}
-                          onClick={() => {
-                            setSrReceipt(null);
-                            setSrFormOpen(false);
-                            setSelectedServiceId('');
-                          }}
+                          onClick={handleSingleBack}
                         >
-                          Back to Services
+                          All Service Requests
                         </Button>
                       </div>
                     </div>
                   ) : (
                     <form onSubmit={handleRaiseServiceRequest} className="space-y-5">
-                      <div className="flex flex-wrap items-center gap-3 border-b border-[#E2E8F0] pb-3">
-                        <button
-                          type="button"
-                          aria-label="Back"
-                          title="Back"
-                          onClick={() => {
-                            setSrFormOpen(false);
-                            setSrError(null);
-                          }}
-                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] text-[#166534] hover:border-[#166534] hover:bg-emerald-50 cursor-pointer"
-                        >
-                          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <div>
-                          <h3 className="text-lg font-extrabold text-[#1E293B]">
-                            Citizen Service Request Form
-                          </h3>
-                          <p className="text-xs text-[#64748B]">
-                            Fields marked with * are compulsory (Aadhaar Number, Father / Husband / Guardian Name, Mobile Number, and Email ID).
-                          </p>
-                        </div>
+                      <div className="border-b border-[#E2E8F0] pb-3">
+                        <h3 className="text-lg font-extrabold text-[#1E293B]">
+                          Citizen Service Request Form (NOC)
+                        </h3>
+                        <p className="text-xs text-[#64748B]">
+                          Fields marked with * are compulsory (Aadhaar Number, Father / Husband / Guardian Name, Mobile Number, and Email ID).
+                        </p>
                       </div>
 
                       {srError && (
@@ -1230,8 +1327,8 @@ export function CitizenServicesPage() {
                           >
                             <option value="">-- Select --</option>
                             {unifiedCatalogItems.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                [{item.kind}] {item.name}
+                              <option key={item.id} value={item.id} disabled={!item.isActive}>
+                                [{item.kind}] {item.name}{item.isActive ? '' : ' (Inactive)'}
                               </option>
                             ))}
                           </select>
@@ -1432,17 +1529,28 @@ export function CitizenServicesPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-3">
-                    <a
-                      href={buildPublicAdAckPdfUrl(
-                        adReceipt.referenceNumber,
-                        adReceipt.applicantDetails?.mobileNumber || adForm.mobileNumber || trackMobile
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
-                    >
-                      <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
-                    </a>
+                    {canUseApiBackend() ? (
+                      <a
+                        href={buildPublicAdAckPdfUrl(
+                          adReceipt.referenceNumber,
+                          adReceipt.applicantDetails?.mobileNumber || adForm.mobileNumber || trackMobile
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                      >
+                        <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                      </a>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        leftIcon={Download}
+                        onClick={() => openAdvertisementAckPrint(adReceipt)}
+                      >
+                        Download / Print Acknowledgement
+                      </Button>
+                    )}
                     <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
                       Print
                     </Button>
@@ -1635,17 +1743,28 @@ export function CitizenServicesPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-3">
-                    <a
-                      href={buildCitizenAcknowledgementDownloadUrl(
-                        cmpReceipt.applicationNumber,
-                        cmpReceipt.citizenDetails?.mobileNumber || cmpForm.mobileNumber || trackMobile
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
-                    >
-                      <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
-                    </a>
+                    {canUseApiBackend() ? (
+                      <a
+                        href={buildCitizenAcknowledgementDownloadUrl(
+                          cmpReceipt.applicationNumber,
+                          cmpReceipt.citizenDetails?.mobileNumber || cmpForm.mobileNumber || trackMobile
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                      >
+                        <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                      </a>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        leftIcon={Download}
+                        onClick={() => openGenericCitizenAckPrint({ kind: 'Complaint / Grievance', receipt: cmpReceipt })}
+                      >
+                        Download / Print Acknowledgement
+                      </Button>
+                    )}
                     <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
                       Print
                     </Button>
@@ -1953,17 +2072,28 @@ export function CitizenServicesPage() {
                     </p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-3">
-                    <a
-                      href={buildCitizenAcknowledgementDownloadUrl(
-                        aptReceipt.appointmentNumber,
-                        aptReceipt.citizenDetails?.mobileNumber || aptForm.mobileNumber || trackMobile
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
-                    >
-                      <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
-                    </a>
+                    {canUseApiBackend() ? (
+                      <a
+                        href={buildCitizenAcknowledgementDownloadUrl(
+                          aptReceipt.appointmentNumber,
+                          aptReceipt.citizenDetails?.mobileNumber || aptForm.mobileNumber || trackMobile
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                      >
+                        <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                      </a>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        leftIcon={Download}
+                        onClick={() => openGenericCitizenAckPrint({ kind: 'Citizen Appointment', receipt: aptReceipt })}
+                      >
+                        Download / Print Acknowledgement
+                      </Button>
+                    )}
                     <Button size="sm" variant="secondary" leftIcon={Printer} onClick={() => window.print()}>
                       Print
                     </Button>
@@ -2126,17 +2256,28 @@ export function CitizenServicesPage() {
                     <strong className="font-mono text-sm text-[#166534]">{fbReceipt.feedbackNumber}</strong>
                   </p>
                   <div className="flex flex-wrap justify-center gap-3">
-                    <a
-                      href={buildCitizenAcknowledgementDownloadUrl(
-                        fbReceipt.feedbackNumber,
-                        fbReceipt.mobileNumber || fbForm.mobileNumber || trackMobile
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
-                    >
-                      <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
-                    </a>
+                    {canUseApiBackend() ? (
+                      <a
+                        href={buildCitizenAcknowledgementDownloadUrl(
+                          fbReceipt.feedbackNumber,
+                          fbReceipt.mobileNumber || fbForm.mobileNumber || trackMobile
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#14532D]"
+                      >
+                        <Download className="h-4 w-4" /> Download Acknowledgement Letter (PDF)
+                      </a>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        leftIcon={Download}
+                        onClick={() => openGenericCitizenAckPrint({ kind: 'Citizen Feedback', receipt: fbReceipt })}
+                      >
+                        Download / Print Acknowledgement
+                      </Button>
+                    )}
                     <Button size="sm" variant="secondary" onClick={() => setFbReceipt(null)}>
                       Submit Another Feedback
                     </Button>

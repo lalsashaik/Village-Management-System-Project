@@ -1,5 +1,6 @@
+import { translateTextsResilient } from './clientTeluguTranslate';
+
 const STORAGE_CACHE_KEY = 'vms_ap_te_auto_cache_v1';
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 /**
  * Built-in static English -> Telugu dictionary for instant zero-latency UI translation
@@ -209,28 +210,20 @@ async function flushPendingTranslations() {
   batch.forEach((item) => pendingQueue.delete(item));
 
   try {
-    const res = await fetch(`${API_BASE}/api/public/translate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts: batch, targetLang: 'te' }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const map = data?.translations || {};
-      let changed = false;
-      Object.entries(map).forEach(([orig, translated]) => {
-        if (translated && typeof translated === 'string') {
-          memoryCache.set(orig, translated);
-          changed = true;
-        }
-      });
-      if (changed) {
-        persistToStorage();
-        notifyListeners();
+    const map = await translateTextsResilient(batch);
+    let changed = false;
+    Object.entries(map || {}).forEach(([orig, translated]) => {
+      if (translated && typeof translated === 'string' && translated !== orig) {
+        memoryCache.set(orig, translated);
+        changed = true;
       }
+    });
+    if (changed) {
+      persistToStorage();
+      notifyListeners();
     }
   } catch {
-    // Keep English fallback gracefully when backend is unreachable
+    // Keep English fallback gracefully
   }
 
   if (pendingQueue.size > 0) {

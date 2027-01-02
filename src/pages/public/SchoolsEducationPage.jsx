@@ -362,7 +362,7 @@ export function SchoolsEducationPage({ onBack = null, backLabel = 'Back to Facil
           <div
             role="dialog"
             aria-modal="true"
-            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 p-4"
             onClick={() => setActiveDetail(null)}
           >
           <div

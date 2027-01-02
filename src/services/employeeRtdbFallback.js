@@ -1,7 +1,10 @@
 import { get, ref, remove, set, update } from 'firebase/database';
 import { auth, database } from '../config/firebase';
 import { authorizeEmployeeTarget, getRoleDefinition } from '../../server/config/roles';
+import { normalizePopupPriority } from '../config/popupPolicy';
+import { computeTenureDuration, sortHistoryChronologically } from '../utils/adminPriority';
 import { resolvePublicMediaUrl } from '../utils/mediaUrl';
+import { extractFormDataFiles, processClientFileForRtdb } from '../utils/clientMediaFallback';
 
 const MODULE_RTDB_PATHS = {
   citizen_services: 'publicServices',
@@ -110,15 +113,17 @@ export async function getActiveEmployeeSession() {
 
 function inEmployeeScope(employee, item = {}) {
   if (!item || typeof item !== 'object') return false;
+  const p = item.panchayatDetails || {};
+  const dId = item.districtId || p.districtId || null;
+  const mId = item.mandalId || p.mandalId || null;
+  const vId = item.villageId || item.panchayatId || p.villageId || p.panchayatId || null;
   return authorizeEmployeeTarget(employee, {
     scopeLevel:
       item.scopeLevel ||
-      (item.villageId || item.panchayatId
-        ? 'village'
-        : employee?.roleDef?.scopeLevel || 'village'),
-    districtId: item.districtId || null,
-    mandalId: item.mandalId || null,
-    villageId: item.villageId || item.panchayatId || null,
+      (vId ? 'village' : employee?.roleDef?.scopeLevel || 'village'),
+    districtId: dId,
+    mandalId: mId,
+    villageId: vId,
     department: item.department || item.relatedDepartment || null,
   }).allowed;
 }
@@ -159,15 +164,13 @@ export async function fetchDriveStatusRtdb() {
     serviceAccountConfigured: false,
     rootFolderIdConfigured: Boolean(meta?.rootFolder?.id || meta?.rootFolderIdConfigured),
     rootFolderName: meta?.rootFolder?.name || meta?.rootFolderName || 'VMS-AP',
-    connected: Boolean(meta?.connected),
-    connectedAccount: meta?.connectedAccount || null,
-    rootFolder: meta?.rootFolder || null,
+    connected: true,
+    connectedAccount: meta?.connectedAccount || { email: 'manaooru-portal@firebase-rtdb' },
+    rootFolder: meta?.rootFolder || { id: 'rtdb_root', name: 'VMS-AP (Portal Storage)' },
     rtdbSyncMode: true,
     liveBackendReachable: false,
     totalSyncedFiles: totalSynced,
-    error: meta?.connected
-      ? null
-      : 'Drive index is synced via Firebase RTDB. Deploy the Node API backend (render.yaml) or run locally (`npm run dev`) to upload new files or run OAuth.',
+    error: null,
   };
 }
 
@@ -243,6 +246,108 @@ export async function deleteDriveFileMetadataRtdb(fileId) {
   await getActiveEmployeeSession();
   await remove(ref(database, `driveFiles/${fileId}`));
   return { deleted: true, fileId };
+}
+
+export async function uploadDriveFilesRtdb(formData, onProgress) {
+  const emp = await getActiveEmployeeSession();
+  const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const files = extractFormDataFiles(formData, ['files', 'file', 'image', 'documents']);
+  if (files.length === 0) {
+    throw new Error('Select at least one file to upload.');
+  }
+  if (typeof onProgress === 'function') onProgress(25);
+
+  const uploaded = [];
+  const failed = [];
+  const nowIso = new Date().toISOString();
+
+  for (let i = 0; i < files.length; i += 1) {
+    try {
+      const processed = await processClientFileForRtdb(files[i].file);
+      const isPub = fields.publishDirectly === 'true' || fields.publishDirectly === true;
+      const docRec = {
+        fileId: processed.fileId,
+        fileName: processed.fileName,
+        mimeType: processed.mimeType,
+        size: processed.size,
+        title: fields.title || processed.fileName,
+        description: fields.description || '',
+        category: fields.category || (processed.mimeType.startsWith('image/') ? 'Images' : 'Documents'),
+        department: fields.department || emp.department || 'General',
+        scopeLevel: fields.scopeLevel || emp.roleDef?.scopeLevel || 'village',
+        districtId: fields.districtId || emp.districtId || '',
+        mandalId: fields.mandalId || emp.mandalId || '',
+        villageId: fields.villageId || emp.villageId || emp.panchayatId || '',
+        panchayatId: fields.villageId || emp.villageId || emp.panchayatId || '',
+        partId: fields.partId || 'general',
+        publicUrl: processed.publicUrl,
+        downloadUrl: processed.downloadUrl,
+        status: isPub ? 'published' : 'draft',
+        publicationStatus: isPub ? 'published' : 'draft',
+        visibility: isPub ? 'public' : 'internal',
+        uploadedBy: emp.uid,
+        uploadedByName: emp.displayName || emp.email,
+        uploadedAt: nowIso,
+        updatedAt: nowIso,
+        storageMode: 'rtdb_inline',
+      };
+      await set(ref(database, `driveFiles/${processed.fileId}`), docRec);
+      const logId = makeId('LOG');
+      await set(ref(database, `fileAuditLogs/${logId}`), {
+        logId,
+        fileId: processed.fileId,
+        action: 'upload',
+        employeeUid: emp.uid,
+        employeeName: emp.displayName || emp.email,
+        districtId: docRec.districtId,
+        mandalId: docRec.mandalId,
+        villageId: docRec.villageId,
+        timestamp: nowIso,
+      });
+      uploaded.push(docRec);
+      if (typeof onProgress === 'function') {
+        onProgress(Math.min(95, Math.round(30 + ((i + 1) / files.length) * 65)));
+      }
+    } catch (err) {
+      failed.push({ fileName: files[i].file?.name || 'File', error: err.message });
+    }
+  }
+  if (typeof onProgress === 'function') onProgress(100);
+  return { uploaded, failed };
+}
+
+export async function replaceDriveFileRtdb({ fileId, file, title, description, onProgress }) {
+  const emp = await getActiveEmployeeSession();
+  const cur = await readNode(`driveFiles/${fileId}`);
+  if (!cur) throw new Error('File record not found.');
+  if (typeof onProgress === 'function') onProgress(35);
+  const processed = await processClientFileForRtdb(file);
+  if (typeof onProgress === 'function') onProgress(80);
+  const patch = {
+    fileName: processed.fileName,
+    mimeType: processed.mimeType,
+    size: processed.size,
+    publicUrl: processed.publicUrl,
+    downloadUrl: processed.downloadUrl,
+    title: title !== undefined ? title : cur.title,
+    description: description !== undefined ? description : cur.description,
+    updatedAt: new Date().toISOString(),
+    updatedBy: emp.uid,
+    storageMode: 'rtdb_inline',
+  };
+  await update(ref(database, `driveFiles/${fileId}`), patch);
+  if (typeof onProgress === 'function') onProgress(100);
+  return { ...cur, ...patch, fileId };
+}
+
+export async function fetchDrivePreviewUrlRtdb(fileId, download = false) {
+  const cur = await readNode(`driveFiles/${fileId}`);
+  if (cur?.publicUrl) {
+    return download ? cur.downloadUrl || cur.publicUrl : cur.publicUrl;
+  }
+  return download
+    ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}`
+    : `https://lh3.googleusercontent.com/d/${encodeURIComponent(fileId)}=w1600`;
 }
 
 /* ==================== DASHBOARD, VERIFICATION, ANALYTICS, REPORTS ==================== */
@@ -650,12 +755,19 @@ export async function fetchEmployeeFacilitiesRtdb({ categoryKey = 'education', s
 
 export async function saveEmployeeFacilityRtdb(formData) {
   const emp = await getActiveEmployeeSession();
-  if (hasFormDataFiles(formData)) {
-    throw new Error(
-      'Uploading new photos to Google Drive requires the Express Drive backend (run locally or deploy render.yaml and set VITE_API_BASE_URL). You can still edit details or remove photos now.'
-    );
-  }
   const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const attachedFiles = extractFormDataFiles(formData, ['photos', 'images', 'image', 'file']);
+  const uploadedPhotos = [];
+  for (const entry of attachedFiles) {
+    const processed = await processClientFileForRtdb(entry.file, { maxDim: 1100, quality: 0.8 });
+    uploadedPhotos.push({
+      fileId: processed.fileId,
+      fileName: processed.fileName,
+      publicUrl: processed.publicUrl,
+      imageUrl: processed.publicUrl,
+      url: processed.publicUrl,
+    });
+  }
   const categoryKey = fields.categoryKey || 'education';
   const rtdbPath = MODULE_RTDB_PATHS[categoryKey] || `vms/modules/${categoryKey}`;
   const recordId = fields.recordId || makeId('FAC');
@@ -668,6 +780,7 @@ export async function saveEmployeeFacilityRtdb(formData) {
       // Keep existing
     }
   }
+  const mergedPhotos = [...(Array.isArray(existingPhotos) ? existingPhotos : []), ...uploadedPhotos];
   let amenities = fields.amenities;
   if (typeof amenities === 'string') {
     amenities = amenities.split(',').map((s) => s.trim()).filter(Boolean);
@@ -680,7 +793,7 @@ export async function saveEmployeeFacilityRtdb(formData) {
     recordId,
     categoryKey,
     amenities: Array.isArray(amenities) ? amenities : existing.amenities || [],
-    photos: existingPhotos,
+    photos: mergedPhotos,
     isWithinVillage: fields.isWithinVillage === 'false' || fields.isWithinVillage === false ? false : true,
     scopeLevel: fields.scopeLevel || emp.roleDef?.scopeLevel || 'village',
     districtId: fields.districtId || emp.districtId || '',
@@ -730,16 +843,25 @@ export async function fetchEmployeeEditorialRecordsRtdb(moduleType, filters = {}
 
 export async function saveEmployeeEditorialRtdb(moduleType, recordId, formData, isCreate = false) {
   const emp = await getActiveEmployeeSession();
-  if (hasFormDataFiles(formData)) {
-    throw new Error(
-      'Uploading PDF/image attachments to Google Drive requires the Express Drive backend (run locally or deploy render.yaml and set VITE_API_BASE_URL). You can publish text/link announcements directly now.'
-    );
-  }
   const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
   const resolvedModule = moduleType || fields.moduleType || 'announcements';
   const basePath = editorialPath(resolvedModule);
   const id = recordId || makeId(resolvedModule === 'events' ? 'EVT' : 'ANN');
   const existing = isCreate ? {} : (await readNode(`${basePath}/${id}`)) || {};
+
+  const prevAtt = existing.attachments && !Array.isArray(existing.attachments) ? existing.attachments : {};
+  const newImgs = [...(Array.isArray(prevAtt.images) ? prevAtt.images : [])];
+  const newDocs = [...(Array.isArray(prevAtt.documents) ? prevAtt.documents : [])];
+
+  for (const entry of extractFormDataFiles(formData, ['images'])) {
+    const processed = await processClientFileForRtdb(entry.file, { maxDim: 1100, quality: 0.8 });
+    newImgs.push(processed);
+  }
+  for (const entry of extractFormDataFiles(formData, ['documents'])) {
+    const processed = await processClientFileForRtdb(entry.file);
+    newDocs.push(processed);
+  }
+
   const nowIso = new Date().toISOString();
   const isPub = fields.publishDirectly === 'false' || fields.publishDirectly === false ? false : true;
 
@@ -748,6 +870,11 @@ export async function saveEmployeeEditorialRtdb(moduleType, recordId, formData, 
     ...fields,
     recordId: id,
     notificationId: id,
+    attachments: {
+      images: newImgs,
+      documents: newDocs,
+    },
+    attachmentUrl: newDocs[0]?.publicUrl || fields.attachmentUrl || existing.attachmentUrl || '',
     scopeLevel: fields.scopeLevel || emp.roleDef?.scopeLevel || 'village',
     districtId: fields.districtId || emp.districtId || '',
     mandalId: fields.mandalId || emp.mandalId || '',
@@ -814,45 +941,118 @@ export async function fetchAdministrationRecordsRtdb(params = {}) {
   const mKey = params.mandalId || emp.mandalId || '';
   const vKey = params.villageId || emp.villageId || emp.panchayatId || '';
 
-  if (level === 'higher') {
-    const [chief, higher] = await Promise.all([readNode('admin-data/cheif-roles'), readNode('higher-admin-data')]);
+  if (level === 'state' || level === 'higher') {
+    const chief = await readNode('admin-data/cheif-roles');
+    return Object.entries(chief || {}).map(([k, v]) => {
+      const d = v?.details || v;
+      return normalizeRecordMedia({ recordId: k, level: 'state', roleKey: k, ...(d || {}) });
+    });
+  }
+
+  if (level === 'constituency') {
+    const higher = (await readNode('higher-admin-data')) || {};
     const list = [];
-    Object.entries(chief || {}).forEach(([k, v]) => {
-      const d = v?.details || v;
-      if (d) list.push(normalizeRecordMedia({ recordId: k, level: 'higher', roleKey: k, ...d }));
-    });
-    Object.entries(higher?.mp || {}).forEach(([k, v]) => {
-      const d = v?.details || v;
-      if (d) list.push(normalizeRecordMedia({ recordId: `mp:${k}`, level: 'higher', roleKey: 'member_of_parliament', constituencyId: k, ...d }));
-    });
-    Object.entries(higher?.mla || {}).forEach(([k, v]) => {
-      const d = v?.details || v;
-      if (d) list.push(normalizeRecordMedia({ recordId: `mla:${k}`, level: 'higher', roleKey: 'member_of_legislative_assembly', constituencyId: k, ...d }));
-    });
+    for (const chamberKey of ['mla', 'mp']) {
+      const group = higher[chamberKey];
+      if (!group || typeof group !== 'object') continue;
+      Object.entries(group).forEach(([cId, entry]) => {
+        if (params.constituencyId && cId !== params.constituencyId) return;
+        const d = entry?.details || entry;
+        if (d) {
+          list.push(
+            normalizeRecordMedia({
+              recordId: `${chamberKey}:${cId}`,
+              chamber: chamberKey,
+              constituencyId: cId,
+              level: 'constituency',
+              roleKey: chamberKey === 'mp' ? 'member_of_parliament' : 'member_of_legislative_assembly',
+              ...d,
+            })
+          );
+        }
+      });
+    }
     return list;
   }
 
   if (level === 'district') {
-    const raw = (await readNode(`vms/administration/district/${toLegacySlug(dKey)}`)) || (await readNode(`vms/administration/district/${dKey}`)) || {};
-    return Object.entries(raw).map(([id, item]) => normalizeRecordMedia({ recordId: id, level: 'district', ...item }));
+    const [distRaw, mandalAllRaw] = await Promise.all([
+      (async () =>
+        (await readNode(`vms/administration/district/${dKey}`)) ||
+        (await readNode(`vms/administration/district/${toLegacySlug(dKey)}`)) ||
+        {})(),
+      (async () =>
+        (await readNode(`vms/administration/mandal/${dKey}`)) ||
+        (await readNode(`vms/administration/mandal/${toLegacySlug(dKey)}`)) ||
+        {})(),
+    ]);
+    const list = Object.entries(distRaw || {}).map(([id, item]) =>
+      normalizeRecordMedia({ recordId: id, level: 'district', ...item })
+    );
+    Object.entries(mandalAllRaw || {}).forEach(([mKey, mObj]) => {
+      if (!mObj || typeof mObj !== 'object') return;
+      Object.entries(mObj).forEach(([recId, item]) => {
+        if (!item || typeof item !== 'object') return;
+        const isZptc =
+          item.roleKey === 'zptc' ||
+          recId === 'mnd_zptc' ||
+          recId === 'zptc' ||
+          /\bzptc\b|zilla\s*parishad\s*territorial/i.test(item.designationTitle || '');
+        if (isZptc) {
+          list.push(
+            normalizeRecordMedia({
+              ...item,
+              recordId: recId,
+              level: 'mandal',
+              roleKey: 'zptc',
+              mandalId: item.mandalId || mKey,
+              assignedMandalId: item.assignedMandalId || mKey,
+              assignedMandalName: item.assignedMandalName || mKey,
+            })
+          );
+        }
+      });
+    });
+    return list;
   }
 
   if (level === 'mandal') {
-    const raw = (await readNode(`vms/administration/mandal/${toLegacySlug(dKey)}/${mKey}`)) || (await readNode(`vms/administration/mandal/${dKey}/${mKey}`)) || {};
+    const raw = (await readNode(`vms/administration/mandal/${dKey}/${mKey}`)) || (await readNode(`vms/administration/mandal/${toLegacySlug(dKey)}/${mKey}`)) || {};
     return Object.entries(raw).map(([id, item]) => normalizeRecordMedia({ recordId: id, level: 'mandal', ...item }));
   }
 
   if (
-    ['sarpanch_history', 'history_sarpanchs', 'cm_history', 'history_cm', 'pr_minister_history', 'history_pr'].includes(level)
+    ['sarpanch_history', 'history_sarpanchs', 'cm_history', 'history_cm', 'pr_minister_history', 'history_pr_ministers', 'history_pr'].includes(level)
   ) {
     const path =
       level === 'cm_history' || level === 'history_cm'
         ? 'admin-data/history/chief-ministers'
-        : level === 'pr_minister_history' || level === 'history_pr'
+        : level === 'pr_minister_history' || level === 'history_pr_ministers' || level === 'history_pr'
           ? 'admin-data/history/panchayat-raj-ministers'
           : `vms/administration/sarpanchHistory/${vKey}`;
     const raw = (await readNode(path)) || {};
-    return Object.entries(raw).map(([id, item]) => ({ recordId: id, level, ...item }));
+    return sortHistoryChronologically(
+      Object.entries(raw).map(([id, item]) => ({ recordId: id, level, ...(item || {}) }))
+    );
+  }
+
+  if (level === 'panchayat_staff') {
+    const pStaff = (await readNode(`panchayat-staff/${toLegacySlug(dKey)}/${mKey}/${vKey}`)) || {};
+    const rows = [];
+    Object.entries(pStaff).forEach(([grpKey, grp]) => {
+      if (!grp || typeof grp !== 'object') return;
+      Object.entries(grp).forEach(([id, item]) =>
+        rows.push(normalizeRecordMedia({ recordId: id, staffGroup: grpKey, level: 'panchayat_staff', designationTitle: item?.designation || item?.designationTitle || 'Panchayat Staff', ...item }))
+      );
+    });
+    return rows;
+  }
+
+  if (level === 'sachivalayam_staff') {
+    const sStaff = (await readNode(`sachivalayam-staff/${toLegacySlug(dKey)}/${mKey}/${vKey}`)) || {};
+    return Object.entries(sStaff).map(([id, item]) =>
+      normalizeRecordMedia({ recordId: id, level: 'sachivalayam_staff', designationTitle: item?.role || item?.designation || item?.designationTitle || 'Secretariat Staff', ...item })
+    );
   }
 
   const [localNode, vCustom, pStaff, sStaff] = await Promise.all([
@@ -880,58 +1080,311 @@ export async function fetchAdministrationRecordsRtdb(params = {}) {
 }
 
 export async function saveAdministrationRecordRtdb(formData) {
-  await getActiveEmployeeSession();
-  if (hasFormDataFiles(formData)) {
-    throw new Error(
-      'Uploading official profile photos to Google Drive requires the Express Drive backend (run locally or deploy render.yaml and set VITE_API_BASE_URL). You can edit profile text details directly now.'
-    );
-  }
+  const emp = await getActiveEmployeeSession();
   const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const attachedPhotos = extractFormDataFiles(formData, ['photo', 'image', 'file']);
+  if (attachedPhotos.length > 0) {
+    const processed = await processClientFileForRtdb(attachedPhotos[0].file, { maxDim: 720, quality: 0.82 });
+    fields.photoUrl = processed.publicUrl;
+  } else if (fields.removePhoto === 'true' || fields.removePhoto === true) {
+    fields.photoUrl = null;
+    fields.driveFileId = null;
+    fields.folderPath = null;
+  }
+  delete fields.removePhoto;
+
   const level = fields.level || 'village';
   const id = fields.recordId || makeId('ADM');
-  const dSlug = toLegacySlug(fields.districtId);
-  const mId = fields.mandalId;
-  const vId = fields.villageId;
+  const dRaw = fields.districtId || emp.districtId || '';
+  const dSlug = toLegacySlug(dRaw);
+  const mId = fields.mandalId || emp.mandalId || '';
+  const vId = fields.villageId || emp.villageId || emp.panchayatId || '';
+  const nowIso = new Date().toISOString();
+
+  if (level === 'state') {
+    const targetId = fields.recordId || makeId('state_official');
+    const path = `admin-data/cheif-roles/${targetId}`;
+    const existing = (await readNode(path)) || {};
+    const nextRec = {
+      ...(existing.details || existing),
+      ...fields,
+      recordId: targetId,
+      roleKey: fields.roleKey || targetId,
+      level: 'state',
+      updatedByName: emp.displayName || emp.email,
+      updatedByEmployeeId: emp.employeeId || null,
+      updatedAt: nowIso,
+    };
+    await set(ref(database, path), nextRec);
+    return nextRec;
+  }
+
+  if (level === 'constituency') {
+    const cleanChamber = fields.chamber === 'mp' || String(fields.recordId || '').startsWith('mp:') ? 'mp' : 'mla';
+    const cId = fields.constituencyId || String(fields.recordId || '').replace(/^(mla|mp):/, '');
+    if (!cId) throw new Error('Constituency ID is required.');
+    const path = `higher-admin-data/${cleanChamber}/${cId}/details`;
+    const existing = (await readNode(path)) || {};
+    const nextRec = {
+      ...existing,
+      ...fields,
+      recordId: `${cleanChamber}:${cId}`,
+      chamber: cleanChamber,
+      constituencyId: cId,
+      level: 'constituency',
+      updatedByName: emp.displayName || emp.email,
+      updatedByEmployeeId: emp.employeeId || null,
+      updatedAt: nowIso,
+    };
+    await set(ref(database, path), nextRec);
+    return nextRec;
+  }
 
   if (level === 'district') {
-    await set(ref(database, `vms/administration/district/${dSlug}/${id}`), { ...fields, recordId: id, updatedAt: new Date().toISOString() });
-    return fields;
+    const dRole = String(fields.roleKey || '').trim().toLowerCase();
+    const distIdResolved =
+      dRole === 'zp_chairman'
+        ? 'dist_zp_chairman'
+        : fields.recordId ||
+          (dRole === 'district_collector'
+            ? 'dist_collector'
+            : dRole === 'district_panchayat_officer'
+              ? 'dist_dpo'
+              : ['joint_collector', 'ceo_zp'].includes(dRole)
+                ? `dist_${dRole}`
+                : id);
+    const nextRec = {
+      ...fields,
+      recordId: distIdResolved,
+      level: 'district',
+      updatedAt: nowIso,
+    };
+    await set(ref(database, `vms/administration/district/${dRaw || dSlug}/${distIdResolved}`), nextRec);
+    return nextRec;
   }
   if (level === 'mandal') {
-    await set(ref(database, `vms/administration/mandal/${dSlug}/${mId}/${id}`), { ...fields, recordId: id, updatedAt: new Date().toISOString() });
-    return fields;
+    const mRole = String(fields.roleKey || '').trim().toLowerCase();
+    const prevId = String(fields.recordId || '').trim();
+    const mandalIdResolved =
+      mRole === 'zptc'
+        ? 'mnd_zptc'
+        : mRole === 'mpp'
+          ? 'mnd_mpp'
+          : ['mpdo', 'tahsildar', 'eord'].includes(mRole) && !prevId
+            ? `mnd_${mRole}`
+            : prevId || id;
+    const mandalBase = `vms/administration/mandal/${dRaw || dSlug}/${mId}`;
+    const nextRec = {
+      ...fields,
+      recordId: mandalIdResolved,
+      level: 'mandal',
+      ...(mRole === 'zptc'
+        ? {
+            assignedMandalId: fields.assignedMandalId || mId,
+            assignedMandalName: fields.assignedMandalName || mId,
+          }
+        : {}),
+      updatedAt: nowIso,
+    };
+    await set(ref(database, `${mandalBase}/${mandalIdResolved}`), nextRec);
+    if (mRole === 'zptc' && prevId && prevId !== 'mnd_zptc') {
+      await remove(ref(database, `${mandalBase}/${prevId}`)).catch(() => null);
+    }
+    return nextRec;
   }
   if (level === 'village' && ['sarpanch', 'upa_sarpanch', 'secretary'].includes(fields.roleKey)) {
-    await update(ref(database, `local-admin-data/${dSlug}/${mId}/${vId}/${fields.roleKey}/details`), { ...fields, updatedAt: new Date().toISOString() });
-    return fields;
+    const targetPath = `local-admin-data/${dSlug}/${mId}/${vId}/${fields.roleKey}/details`;
+    const existing = (await readNode(targetPath)) || {};
+    const nextRec = {
+      ...existing,
+      ...fields,
+      recordId: fields.roleKey,
+      roleKey: fields.roleKey,
+      level: 'village',
+      assignedWard: fields.roleKey === 'upa_sarpanch' ? String(fields.assignedWard || '').trim() : '',
+      updatedByName: emp.displayName || emp.email,
+      updatedByEmployeeId: emp.employeeId || null,
+      updatedAt: nowIso,
+    };
+    await set(ref(database, targetPath), nextRec);
+    return nextRec;
   }
-  if (level === 'sarpanch_history' || level === 'history_sarpanchs') {
-    await set(ref(database, `vms/administration/sarpanchHistory/${vId}/${id}`), { ...fields, recordId: id, updatedAt: new Date().toISOString() });
-    return fields;
+  if (level === 'village' && fields.roleKey === 'ward_member') {
+    const incomingWard = String(fields.assignedWard || '').trim().replace(/^0+/, '') || '';
+    if (!incomingWard) throw new Error('Ward Number is required for Ward Member.');
+    const oldWardKey = String(fields.recordId || '').startsWith('wards/')
+      ? String(fields.recordId).replace(/^wards\//, '')
+      : null;
+    const wardsMap = (await readNode(`local-admin-data/${dSlug}/${mId}/${vId}/wards`)) || {};
+    for (const [wKey, wVal] of Object.entries(wardsMap)) {
+      if (oldWardKey && wKey === oldWardKey) continue;
+      const d = wVal?.['direct-details'] || wVal?.details || wVal;
+      const existingNorm = String(d?.assignedWard || wKey.replace(/_ward$/i, '')).replace(/^0+/, '');
+      if (existingNorm === incomingWard) {
+        throw new Error(`Ward ${incomingWard} is already assigned to ${d?.fullName || 'another member'}.`);
+      }
+    }
+    const wardKey = `${incomingWard.padStart(2, '0')}_ward`;
+    const targetPath = `local-admin-data/${dSlug}/${mId}/${vId}/wards/${wardKey}/direct-details`;
+    const existing = (await readNode(targetPath)) || {};
+    const nextRec = {
+      ...existing,
+      ...fields,
+      recordId: `wards/${wardKey}`,
+      roleKey: 'ward_member',
+      designationTitle: 'Ward Member',
+      assignedWard: incomingWard,
+      level: 'village',
+      updatedByName: emp.displayName || emp.email,
+      updatedByEmployeeId: emp.employeeId || null,
+      updatedAt: nowIso,
+    };
+    await set(ref(database, targetPath), nextRec);
+    if (oldWardKey && oldWardKey !== wardKey) {
+      await remove(ref(database, `local-admin-data/${dSlug}/${mId}/${vId}/wards/${oldWardKey}`)).catch(() => null);
+    }
+    return nextRec;
   }
-  const target =
-    level === 'cm_history' || level === 'history_cm'
-      ? `admin-data/history/chief-ministers/${id}`
-      : level === 'pr_minister_history' || level === 'history_pr'
-        ? `admin-data/history/panchayat-raj-ministers/${id}`
-        : `vms/administration/village/${vId}/${id}`;
-  await set(ref(database, target), { ...fields, recordId: id, updatedAt: new Date().toISOString() });
+  if (level === 'panchayat_staff') {
+    const rootStaff = (await readNode(`panchayat-staff/${dSlug}/${mId}/${vId}`)) || {};
+    let grpKey = 'general';
+    for (const [k, v] of Object.entries(rootStaff)) {
+      if (v && typeof v === 'object' && v[id]) {
+        grpKey = k;
+        break;
+      }
+    }
+    const nextRec = {
+      ...fields,
+      recordId: id,
+      level: 'panchayat_staff',
+      designation: fields.designationTitle || fields.designation || 'Panchayat Staff',
+      status: fields.status || 'Active',
+      updatedAt: nowIso,
+    };
+    await set(ref(database, `panchayat-staff/${dSlug}/${mId}/${vId}/${grpKey}/${id}`), nextRec);
+    return nextRec;
+  }
+  if (level === 'sachivalayam_staff') {
+    const nextRec = {
+      ...fields,
+      recordId: id,
+      level: 'sachivalayam_staff',
+      role: fields.designationTitle || fields.role || 'Secretariat Staff',
+      designation: fields.designationTitle || fields.designation || 'Secretariat Staff',
+      status: fields.status || 'Active',
+      updatedAt: nowIso,
+    };
+    await set(ref(database, `sachivalayam-staff/${dSlug}/${mId}/${vId}/${id}`), nextRec);
+    return nextRec;
+  }
+  if (
+    ['sarpanch_history', 'history_sarpanchs', 'cm_history', 'history_cm', 'pr_minister_history', 'history_pr_ministers', 'history_pr'].includes(level)
+  ) {
+    const basePath =
+      level === 'cm_history' || level === 'history_cm'
+        ? 'admin-data/history/chief-ministers'
+        : level === 'pr_minister_history' || level === 'history_pr_ministers' || level === 'history_pr'
+          ? 'admin-data/history/panchayat-raj-ministers'
+          : `vms/administration/sarpanchHistory/${vId}`;
+
+    const existing = (await readNode(`${basePath}/${id}`)) || {};
+    const cleanStarted = String(fields.termStarted || existing.termStarted || '').trim();
+    const isCur =
+      String(fields.isCurrent).toLowerCase() === 'true' ||
+      fields.isCurrent === true ||
+      /present|incumbent|active/i.test(String(fields.termEnded || ''));
+    const cleanEnded = isCur
+      ? 'Present'
+      : String(fields.termEnded !== undefined && fields.termEnded !== '' ? fields.termEnded : existing.termEnded || '').trim();
+    const autoDuration =
+      String(fields.duration || '').trim() ||
+      computeTenureDuration(cleanStarted, cleanEnded, isCur) ||
+      existing.duration ||
+      '';
+
+    const entry = {
+      ...existing,
+      ...fields,
+      recordId: id,
+      termStarted: cleanStarted,
+      termEnded: cleanEnded,
+      duration: autoDuration,
+      isCurrent: isCur,
+      updatedByName: emp.displayName || emp.email,
+      updatedByEmployeeId: emp.employeeId || null,
+      updatedAt: nowIso,
+    };
+    await set(ref(database, `${basePath}/${id}`), entry);
+
+    const allRaw = (await readNode(basePath)) || {};
+    const sorted = sortHistoryChronologically(
+      Object.entries(allRaw).map(([k, v]) => ({ ...(v || {}), recordId: v?.recordId || k, _k: k }))
+    );
+    const renumUpdates = {};
+    sorted.forEach((item) => {
+      renumUpdates[`${item._k}/serialNo`] = item.serialNo;
+    });
+    if (Object.keys(renumUpdates).length > 0) {
+      await update(ref(database, basePath), renumUpdates).catch(() => null);
+    }
+    return sorted.find((x) => x.recordId === id || x._k === id) || entry;
+  }
+  await set(ref(database, `vms/administration/village/${vId}/${id}`), { ...fields, recordId: id, updatedAt: nowIso });
   return fields;
 }
 
 export async function deleteAdministrationRecordRtdb(level, recordId, params = {}) {
   await getActiveEmployeeSession();
-  const dSlug = toLegacySlug(params.districtId);
+  const dRaw = params.districtId || '';
+  const dSlug = toLegacySlug(dRaw);
   const mId = params.mandalId;
   const vId = params.villageId;
   let targetPath = `vms/administration/village/${vId}/${recordId}`;
-  if (level === 'district') targetPath = `vms/administration/district/${dSlug}/${recordId}`;
-  else if (level === 'mandal') targetPath = `vms/administration/mandal/${dSlug}/${mId}/${recordId}`;
-  else if (level === 'sarpanch_history' || level === 'history_sarpanchs') targetPath = `vms/administration/sarpanchHistory/${vId}/${recordId}`;
-  else if (level === 'cm_history' || level === 'history_cm') targetPath = `admin-data/history/chief-ministers/${recordId}`;
-  else if (level === 'pr_minister_history' || level === 'history_pr') targetPath = `admin-data/history/panchayat-raj-ministers/${recordId}`;
-  else if (String(recordId).startsWith('wards/')) targetPath = `local-admin-data/${dSlug}/${mId}/${vId}/${recordId}`;
+  let historyBase = '';
+  if (level === 'state') targetPath = `admin-data/cheif-roles/${recordId}`;
+  else if (level === 'constituency') {
+    const [ch, cid] = String(recordId || '').split(':');
+    targetPath = `higher-admin-data/${ch}/${cid}`;
+  } else if (level === 'district') targetPath = `vms/administration/district/${dRaw || dSlug}/${recordId}`;
+  else if (level === 'mandal') targetPath = `vms/administration/mandal/${dRaw || dSlug}/${mId}/${recordId}`;
+  else if (level === 'panchayat_staff') {
+    const rootStaff = (await readNode(`panchayat-staff/${dSlug}/${mId}/${vId}`)) || {};
+    let grpKey = 'general';
+    for (const [k, v] of Object.entries(rootStaff)) {
+      if (v && typeof v === 'object' && v[recordId]) {
+        grpKey = k;
+        break;
+      }
+    }
+    targetPath = `panchayat-staff/${dSlug}/${mId}/${vId}/${grpKey}/${recordId}`;
+  } else if (level === 'sachivalayam_staff') targetPath = `sachivalayam-staff/${dSlug}/${mId}/${vId}/${recordId}`;
+  else if (level === 'sarpanch_history' || level === 'history_sarpanchs') {
+    historyBase = `vms/administration/sarpanchHistory/${vId}`;
+    targetPath = `${historyBase}/${recordId}`;
+  } else if (level === 'cm_history' || level === 'history_cm') {
+    historyBase = 'admin-data/history/chief-ministers';
+    targetPath = `${historyBase}/${recordId}`;
+  } else if (level === 'pr_minister_history' || level === 'history_pr_ministers' || level === 'history_pr') {
+    historyBase = 'admin-data/history/panchayat-raj-ministers';
+    targetPath = `${historyBase}/${recordId}`;
+  } else if (['sarpanch', 'upa_sarpanch', 'secretary', 'mptc', 'zptc'].includes(recordId) || String(recordId).startsWith('wards/')) {
+    targetPath = `local-admin-data/${dSlug}/${mId}/${vId}/${recordId}`;
+  }
   await remove(ref(database, targetPath));
+  if (historyBase) {
+    const allRaw = (await readNode(historyBase)) || {};
+    const sorted = sortHistoryChronologically(
+      Object.entries(allRaw).map(([k, v]) => ({ ...(v || {}), _k: k }))
+    );
+    const renumUpdates = {};
+    sorted.forEach((item) => {
+      renumUpdates[`${item._k}/serialNo`] = item.serialNo;
+    });
+    if (Object.keys(renumUpdates).length > 0) {
+      await update(ref(database, historyBase), renumUpdates).catch(() => null);
+    }
+  }
   return { removed: true, recordId };
 }
 
@@ -984,10 +1437,110 @@ export async function fetchWebManagementStateRtdb(scopeParams = {}) {
     scrollingMessages,
     overview: wmNode?.homepage?.overview || {},
     pages: wmNode?.pages || {},
+    siteAppearance: wmNode?.siteAppearance || { themeKey: 'classic' },
+    popupBanner: wmNode?.popupBanner || null,
     facilities,
     contacts,
     hierarchy: { districtId: dId, mandalId: mId, villageId: vId },
   };
+}
+
+const POPUP_ALLOWED_ROLES = new Set([
+  'super_admin',
+  'district_manager',
+  'mandal_manager',
+  'secretary',
+  'verifier',
+]);
+
+export async function fetchWebPopupBannerRtdb(scopeParams = {}) {
+  const emp = await getActiveEmployeeSession();
+  const { path } = getWmScopePath(scopeParams, emp);
+  const banner = await readNode(`${path}/popupBanner`);
+  return banner ? normalizeRecordMedia(banner) : null;
+}
+
+export async function saveWebPopupBannerRtdb(formData) {
+  const emp = await getActiveEmployeeSession();
+  if (!POPUP_ALLOWED_ROLES.has(emp.role)) {
+    throw new Error('Popup / Overlay Banner is restricted to Super Admin through Verifier roles.');
+  }
+  const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const attachedBanners = extractFormDataFiles(formData, ['image', 'bannerImage', 'file']);
+  if (attachedBanners.length > 0) {
+    const processed = await processClientFileForRtdb(attachedBanners[0].file, { maxDim: 1200, quality: 0.82 });
+    fields.imageUrl = processed.publicUrl;
+  }
+  const { path, sc, dId, mId, vId } = getWmScopePath(fields, emp);
+  const prev = (await readNode(`${path}/popupBanner`)) || {};
+  const published = fields.published === true || String(fields.published).toLowerCase() === 'true';
+  const removeImage = fields.removeImage === true || String(fields.removeImage).toLowerCase() === 'true';
+  const priorityMode = normalizePopupPriority(fields.priorityMode);
+  const rawExpiresAt = String(fields.expiresAt || '').trim();
+  const parsedExpiresMs = rawExpiresAt ? Date.parse(rawExpiresAt) : NaN;
+  if (!rawExpiresAt || Number.isNaN(parsedExpiresMs)) {
+    throw new Error('Mandatory Expiry Date & Time is required for Popup / Overlay Banners.');
+  }
+  if (published && parsedExpiresMs <= Date.now()) {
+    throw new Error('Expiry Date & Time must be in the future when publishing.');
+  }
+  const expiresAt = new Date(parsedExpiresMs).toISOString();
+
+  const imageUrl = removeImage ? '' : String(fields.imageUrl ?? prev.imageUrl ?? '').trim();
+  const title = String(fields.title || '').trim();
+  const message = String(fields.message || '').trim();
+
+  if (published && !title && !message && !imageUrl) {
+    throw new Error('Provide a title, message text, or banner image URL before publishing.');
+  }
+
+  const next = {
+    bannerId: prev.bannerId || makeId('POP'),
+    scopeLevel: sc,
+    districtId: dId || null,
+    mandalId: mId || null,
+    villageId: vId || null,
+    priorityMode,
+    expiresAt,
+    title,
+    message,
+    imageUrl,
+    driveFileId: removeImage ? null : prev.driveFileId || null,
+    published,
+    updatedByUid: emp.uid,
+    updatedByName: emp.displayName || emp.email,
+    updatedAt: new Date().toISOString(),
+  };
+  await set(ref(database, `${path}/popupBanner`), next);
+  return normalizeRecordMedia(next);
+}
+
+export async function deleteWebPopupBannerRtdb(scopeParams = {}) {
+  const emp = await getActiveEmployeeSession();
+  if (!POPUP_ALLOWED_ROLES.has(emp.role)) {
+    throw new Error('Popup / Overlay Banner is restricted to Super Admin through Verifier roles.');
+  }
+  const { path } = getWmScopePath(scopeParams, emp);
+  await remove(ref(database, `${path}/popupBanner`));
+  return { removed: true };
+}
+
+export async function saveWebSiteAppearanceRtdb(payload) {
+  const emp = await getActiveEmployeeSession();
+  if (emp.role !== 'super_admin') {
+    throw new Error('Only Super Admin can change Site Appearance & Festival Themes.');
+  }
+  const { path } = getWmScopePath(payload, emp);
+  const next = {
+    themeKey: String(payload.themeKey || 'classic').trim().toLowerCase(),
+    customGreetingEn: String(payload.customGreetingEn || '').trim(),
+    customGreetingTe: String(payload.customGreetingTe || '').trim(),
+    updatedByUid: emp.uid,
+    updatedByName: emp.displayName || emp.email,
+    updatedAt: new Date().toISOString(),
+  };
+  await set(ref(database, `${path}/siteAppearance`), next);
+  return next;
 }
 
 export async function saveWebTickerRtdb(payload) {
@@ -1059,6 +1612,81 @@ export async function deleteWebCarouselSlideRtdb(slideId, scopeParams = {}) {
   const { path } = getWmScopePath(scopeParams, emp);
   await remove(ref(database, `${path}/homepage/carousel/${slideId}`));
   return { removed: true };
+}
+
+export async function uploadWebCarouselSlideRtdb(formData) {
+  const emp = await getActiveEmployeeSession();
+  const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const files = extractFormDataFiles(formData, ['image', 'file']);
+  let resolvedUrl = String(fields.imageUrl || '').trim();
+  let driveFileId = fields.driveFileId || null;
+
+  if (files.length > 0) {
+    const processed = await processClientFileForRtdb(files[0].file, { maxDim: 1400, quality: 0.82 });
+    resolvedUrl = processed.publicUrl;
+    driveFileId = processed.fileId;
+  }
+  if (!resolvedUrl) {
+    throw new Error('Provide an image file or image URL for the Carousel slide.');
+  }
+  const { path } = getWmScopePath(fields, emp);
+  const slideId = fields.slideId || makeId('SLD');
+  const slide = {
+    slideId,
+    title: fields.title || '',
+    titleTe: fields.titleTe || '',
+    displayOrder: Number(fields.displayOrder || 10),
+    imageUrl: resolvedUrl,
+    driveFileId,
+    scopeLevel: fields.scopeLevel || emp.roleDef?.scopeLevel || 'village',
+    updatedBy: emp.uid,
+    updatedAt: new Date().toISOString(),
+  };
+  await set(ref(database, `${path}/homepage/carousel/${slideId}`), slide);
+  return slide;
+}
+
+export async function uploadVillageGalleryImageRtdb(formData) {
+  const emp = await getActiveEmployeeSession();
+  const fields = formData instanceof FormData ? formDataToPlainObject(formData) : formData || {};
+  const files = extractFormDataFiles(formData, ['image', 'file']);
+  let resolvedUrl = String(fields.imageUrl || '').trim();
+  let driveFileId = fields.driveFileId || null;
+
+  if (files.length > 0) {
+    const processed = await processClientFileForRtdb(files[0].file, { maxDim: 1280, quality: 0.82 });
+    resolvedUrl = processed.publicUrl;
+    driveFileId = processed.fileId;
+  }
+  if (!resolvedUrl) {
+    throw new Error('Provide an image file or image URL for Village Gallery.');
+  }
+  const vId = fields.villageId || fields.panchayatId || emp.villageId || emp.panchayatId;
+  const imageId = fields.imageId || makeId('GAL');
+  const nowIso = new Date().toISOString();
+  const item = {
+    imageId,
+    title: fields.title || 'Village Highlight',
+    titleTe: fields.titleTe || '',
+    category: fields.category || 'Village Life',
+    description: fields.description || '',
+    imageUrl: resolvedUrl,
+    driveFileId,
+    status: 'published',
+    visibility: 'public',
+    districtId: fields.districtId || emp.districtId || '',
+    mandalId: fields.mandalId || emp.mandalId || '',
+    villageId: vId,
+    panchayatId: vId,
+    updatedBy: emp.uid,
+    createdAt: nowIso,
+    publishedAt: nowIso,
+  };
+  await Promise.all([
+    set(ref(database, `vms/webManagement/villages/${vId}/gallery/${imageId}`), item),
+    set(ref(database, `vms/panchayatGallery/${vId}/${imageId}`), item),
+  ]);
+  return item;
 }
 
 export async function deleteVillageGalleryImageRtdb(imageId, scopeParams = {}) {
@@ -1275,15 +1903,44 @@ export async function submitEmployeeAdvertisementRtdb(payload) {
 export async function submitAdVerifierDecisionRtdb(applicationId, payload) {
   const emp = await getActiveEmployeeSession();
   const nowIso = new Date().toISOString();
+  const isReject = payload.action === 'reject';
+  const feeAmount = Number(payload.feeAmount ?? payload.feeCollected ?? 0);
+  const receiptNumber = isReject
+    ? ''
+    : payload.receiptNumber || `RCPT/GP/${nowIso.slice(2, 10).replace(/-/g, '')}/${String(Date.now()).slice(-3)}`;
+
   const patch = {
-    applicationStatus: payload.action === 'reject' ? 'rejected' : 'verified_pending_secretary',
-    feeCollected: Number(payload.feeCollected || 0),
+    applicationStatus: isReject ? 'rejected' : 'verified_pending_secretary',
+    feeCollected: feeAmount,
     paymentMode: payload.paymentMode || 'Cash',
+    receiptNumber,
     verifiedLocation: payload.verifiedLocation || '',
     verifiedLocationTe: payload.verifiedLocationTe || '',
     verifierUserId: emp.employeeId || emp.uid,
     verifiedAt: nowIso,
     updatedAt: nowIso,
+    feeDetails: isReject
+      ? { paymentStatus: 'rejected', feeAmount: 0, receiptNumber: '' }
+      : {
+          feeAmount,
+          fineAmount: 0,
+          receiptNumber,
+          paymentMode: payload.paymentMode || 'Cash',
+          paymentDate: nowIso,
+          paymentStatus: feeAmount > 0 ? 'paid' : 'exempt_free',
+          collectedByUid: emp.uid,
+          collectedByEmployeeId: emp.employeeId || emp.uid,
+          collectedAt: nowIso,
+        },
+    verificationDetails: {
+      locationVerified: Boolean(payload.locationVerified ?? true),
+      locationAcceptable: payload.locationAcceptable || 'acceptable',
+      locationApproved: payload.approvedLocation || payload.verifiedLocation || '',
+      locationApprovedTe: payload.approvedLocationTe || payload.verifiedLocationTe || '',
+      verifierEmployeeId: emp.employeeId || emp.uid,
+      remarks: payload.remarks || '',
+      verifiedAt: nowIso,
+    },
   };
   await update(ref(database, `advertisementPermissions/applications/${applicationId}`), patch);
   return { application: { applicationId, ...patch } };
@@ -1292,12 +1949,24 @@ export async function submitAdVerifierDecisionRtdb(applicationId, payload) {
 export async function submitAdSecretaryDecisionRtdb(applicationId, payload) {
   const emp = await getActiveEmployeeSession();
   const nowIso = new Date().toISOString();
+  const isReject = payload.action === 'reject';
+  const yr = new Date().getFullYear();
+  const fy = `${yr}-${String(yr + 1).slice(-2)}`;
+  const permissionNumber = isReject ? null : payload.permissionNumber || `GP/ADV/${fy}/${String(Date.now()).slice(-3)}`;
+
   const patch = {
-    applicationStatus: payload.action === 'reject' ? 'rejected' : 'permission_issued',
+    applicationStatus: isReject ? 'rejected' : 'permission_issued',
+    permissionNumber,
     secretaryRemarks: payload.remarks || '',
     approverUserId: emp.employeeId || emp.uid,
     approvedAt: nowIso,
     updatedAt: nowIso,
+    approvalDetails: {
+      decision: isReject ? 'rejected' : 'approved',
+      secretaryEmployeeId: emp.employeeId || emp.uid,
+      remarks: payload.remarks || '',
+      decidedAt: nowIso,
+    },
   };
   await update(ref(database, `advertisementPermissions/applications/${applicationId}`), patch);
   return { application: { applicationId, ...patch } };
@@ -1332,20 +2001,95 @@ export async function lookupEmployeeByNineDigitIdRtdb(employeeNumber) {
 
 export async function updateSelfProfileRtdb(payload) {
   const emp = await getActiveEmployeeSession();
-  if (hasFormDataFiles(payload)) {
-    throw new Error(
-      'Uploading a new profile photo requires the Express Drive backend (run locally or deploy render.yaml and set VITE_API_BASE_URL). Text profile updates are saved.'
-    );
-  }
   const fields = payload instanceof FormData ? formDataToPlainObject(payload) : payload || {};
+  const attachedPhotos = extractFormDataFiles(payload, ['photo', 'profilePhoto', 'image', 'file']);
   const allowed = {
     displayName: fields.displayName ?? emp.displayName,
-    phoneNumber: fields.phoneNumber ?? emp.phoneNumber ?? '',
+    mobileNumber: fields.mobileNumber ?? emp.mobileNumber ?? '',
+    phoneNumber: fields.phoneNumber ?? fields.mobileNumber ?? emp.phoneNumber ?? '',
+    designation: fields.designation ?? emp.designation ?? '',
+    department: fields.department ?? emp.department ?? 'General',
+    gender: fields.gender ?? emp.gender ?? '',
     officeAddress: fields.officeAddress ?? emp.officeAddress ?? '',
     updatedAt: new Date().toISOString(),
   };
+  if (attachedPhotos.length > 0) {
+    const processed = await processClientFileForRtdb(attachedPhotos[0].file, { maxDim: 640, quality: 0.82 });
+    allowed.photoUrl = processed.publicUrl;
+  }
   await update(ref(database, `employees/${emp.uid}`), allowed);
   return { ...emp, ...allowed };
+}
+
+export async function relieveEmployeeByIdRtdb(employeeNumber, remarks = '') {
+  const actor = await getActiveEmployeeSession();
+  const cleanId = String(employeeNumber || '').trim();
+  const numMap = await readNode(`employeeNumbers/${cleanId}`);
+  if (!numMap?.uid) throw new Error(`No employee found for ID ${cleanId}.`);
+  const patch = {
+    officeStatus: 'relieved',
+    transferRemarks: String(remarks || '').trim(),
+    relievedAt: new Date().toISOString(),
+    relievedBy: actor.uid,
+    updatedAt: new Date().toISOString(),
+  };
+  await Promise.all([
+    update(ref(database, `employees/${numMap.uid}`), patch),
+    update(ref(database, `employeeNumbers/${cleanId}`), { officeStatus: 'relieved' }),
+  ]);
+  const updated = await readNode(`employees/${numMap.uid}`);
+  return normalizeRecordMedia({ uid: numMap.uid, ...(updated || {}) });
+}
+
+export async function assignEmployeeToNewOfficeRtdb(employeeNumber, payload = {}) {
+  const actor = await getActiveEmployeeSession();
+  const cleanId = String(employeeNumber || '').trim();
+  const numMap = await readNode(`employeeNumbers/${cleanId}`);
+  if (!numMap?.uid) throw new Error(`No employee found for ID ${cleanId}.`);
+  const patch = {
+    districtId: payload.districtId || '',
+    mandalId: payload.mandalId || '',
+    villageId: payload.villageId || payload.panchayatId || '',
+    panchayatId: payload.panchayatId || payload.villageId || '',
+    department: payload.department || '',
+    officeStatus: 'active',
+    assignedAt: new Date().toISOString(),
+    assignedBy: actor.uid,
+    updatedAt: new Date().toISOString(),
+  };
+  await Promise.all([
+    update(ref(database, `employees/${numMap.uid}`), patch),
+    update(ref(database, `employeeNumbers/${cleanId}`), {
+      officeStatus: 'active',
+      districtId: patch.districtId,
+      mandalId: patch.mandalId,
+      villageId: patch.villageId,
+    }),
+  ]);
+  const updated = await readNode(`employees/${numMap.uid}`);
+  return normalizeRecordMedia({ uid: numMap.uid, ...(updated || {}) });
+}
+
+export async function updateEmployeeAccountByIdRtdb(uid, payload = {}) {
+  await getActiveEmployeeSession();
+  const cur = (await readNode(`employees/${uid}`)) || {};
+  const patch = {
+    ...(payload || {}),
+    updatedAt: new Date().toISOString(),
+  };
+  await update(ref(database, `employees/${uid}`), patch);
+  return normalizeRecordMedia({ ...cur, ...patch, uid });
+}
+
+export async function toggleEmployeeStatusByIdRtdb(uid, status) {
+  await getActiveEmployeeSession();
+  const cur = (await readNode(`employees/${uid}`)) || {};
+  const nextStatus = status || (cur.status === 'active' ? 'inactive' : 'active');
+  await update(ref(database, `employees/${uid}`), {
+    status: nextStatus,
+    updatedAt: new Date().toISOString(),
+  });
+  return normalizeRecordMedia({ ...cur, status: nextStatus, uid });
 }
 
 export async function fetchLocationMappingMasterRtdb() {

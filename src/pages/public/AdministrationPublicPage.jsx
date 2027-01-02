@@ -37,7 +37,7 @@ const ADMIN_CARDS = [
     key: 'district',
     title: 'District Level Administration',
     description:
-      'District Collector & Magistrate, Joint Collector, Zilla Parishad, and District Administrative Officers.',
+      'District Collector & Magistrate, Zilla Parishad Chairman (selected from Mandal ZPTCs), Joint Collector, CEO Zilla Parishad, and DPO.',
     group: 'current',
     icon: Building2,
   },
@@ -45,7 +45,7 @@ const ADMIN_CARDS = [
     key: 'mandal',
     title: 'Mandal Level Administration',
     description:
-      'Tahsildar (MRO), Mandal Parishad Development Officer (MPDO), MPP President, and Mandal supervisory team.',
+      'Mandal Parishad President (MPP), ZPTC Member, Village MPTC Member, MPDO, Tahsildar (MRO), and Mandal supervisory officers.',
     group: 'current',
     icon: ShieldCheck,
   },

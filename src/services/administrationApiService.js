@@ -3,6 +3,12 @@ import { auth, database } from '../config/firebase';
 import { fetchApiJsonOrNull } from '../utils/apiResponse';
 import { resolvePublicMediaUrl } from '../utils/mediaUrl';
 import {
+  computeTenureDuration,
+  formatNameWithSalutation,
+  resolveDesignationPriority,
+  sortHistoryChronologically,
+} from '../utils/adminPriority';
+import {
   deleteAdministrationRecordRtdb,
   fetchAdministrationRecordsRtdb,
   fetchConstituenciesListRtdb,
@@ -24,23 +30,30 @@ function sanitizeCard(raw, defaults = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const fullName = String(raw.fullName || raw.name || '').trim();
   if (!fullName) return null;
-  const sal = String(raw.salutation || '').trim();
-  const display =
-    sal && !fullName.toLowerCase().startsWith(sal.toLowerCase()) ? `${sal} ${fullName}` : fullName;
+  const display = formatNameWithSalutation(fullName, raw.prefix, raw.salutation);
   const cleanPhone = String(raw.mobileNumber || raw.phoneNumber || raw.phone || '').trim();
   const cleanEmail = String(raw.emailId || raw.email || '').trim();
+  const resolvedRoleKey = raw.roleKey || defaults.roleKey || '';
+  const resolvedTitle = String(
+    raw.designationTitle || raw.designation || raw.role || defaults.designationTitle || 'Official'
+  ).trim();
+  const resolvedWard = raw.assignedWard || '';
 
   return {
     recordId: raw.recordId || defaults.recordId || '',
     category: defaults.category || raw.category || '',
-    roleKey: raw.roleKey || defaults.roleKey || '',
+    roleKey: resolvedRoleKey,
     fullName: display,
-    designationTitle: String(
-      raw.designationTitle || raw.designation || raw.role || defaults.designationTitle || 'Official'
-    ).trim(),
+    designationTitle: resolvedTitle,
     constituency: raw.constituency || defaults.constituency || '',
     department: raw.department || defaults.department || '',
-    assignedWard: raw.assignedWard || '',
+    assignedWard: resolvedWard,
+    assignedVillageId: raw.assignedVillageId || '',
+    assignedVillageName: raw.assignedVillageName || '',
+    assignedMandalId: raw.assignedMandalId || raw.mandalId || '',
+    assignedMandalName: raw.assignedMandalName || '',
+    sourceMptcRecordId: raw.sourceMptcRecordId || '',
+    sourceZptcRecordId: raw.sourceZptcRecordId || '',
     termStarted: raw.termStarted || raw.joiningDate || '',
     termEnded: raw.termEnded || (raw.status === 'Active' ? 'Active / Incumbent' : ''),
     gender: raw.gender || '',
@@ -48,12 +61,15 @@ function sanitizeCard(raw, defaults = {}) {
     mobileNumber: /^update/i.test(cleanPhone) ? '' : cleanPhone,
     emailId: /example\.com|email@gmail/i.test(cleanEmail) ? '' : cleanEmail,
     photoUrl: resolvePublicMediaUrl(raw.photoUrl || raw.photoUrlCustom || null, raw.driveFileId),
-    orderRank:
-      raw.orderNumber !== undefined
-        ? Number(raw.orderNumber)
-        : raw.orderRank !== undefined
-        ? Number(raw.orderRank)
-        : defaults.orderRank ?? 999,
+    orderRank: resolveDesignationPriority({
+      category: defaults.category || raw.category || '',
+      level: raw.level || '',
+      roleKey: resolvedRoleKey,
+      designationTitle: resolvedTitle,
+      assignedWard: resolvedWard,
+      orderNumber: raw.orderNumber,
+      orderRank: raw.orderRank ?? defaults.orderRank,
+    }),
   };
 }
 
@@ -74,7 +90,10 @@ function sanitizeHist(raw, idx = 0) {
     party: raw.party || '',
     termStarted: raw.termStarted || '',
     termEnded: cleanEnded,
-    duration: raw.duration || '',
+    duration:
+      raw.duration ||
+      computeTenureDuration(raw.termStarted || '', cleanEnded, Boolean(raw.isCurrent) || /present|incumbent|active/i.test(cleanEnded)) ||
+      '',
     remarks: raw.remarks || '',
     isCurrent:
       Boolean(raw.isCurrent) || /present|incumbent|active/i.test(cleanEnded),
@@ -183,6 +202,15 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
       orderRank: 3,
     });
   }
+  Object.entries(chiefRoles).forEach(([key, entry]) => {
+    if (['chief_minister', 'deputy_chief_minister', 'minister_pr_rd'].includes(key)) return;
+    pushH(entry?.details || entry, {
+      recordId: key,
+      roleKey: key,
+      constituency: 'Government of Andhra Pradesh',
+      orderRank: 4,
+    });
+  });
   constituencies.parliamentary.forEach((pc, idx) => {
     const e = higherVal?.mp?.[pc.constituencyId];
     if (e) {
@@ -218,8 +246,42 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
   const mandalRaw = await fetchFirstSnap(
     dCands.flatMap((d) => mCands.map((m) => `vms/administration/mandal/${d}/${m}`))
   );
+  const vilTokSet = new Set(vCands.map(normToken).filter(Boolean));
   const mandalAdministration = Object.entries(mandalRaw || {})
-    .map(([id, item]) => sanitizeCard(item, { recordId: id, category: 'mandal', constituency: `${mandalId} Mandal` }))
+    .filter(([, item]) => {
+      const isMptc =
+        item?.roleKey === 'mptc' || /\bmptc\b|mandal\s*parishad\s*territorial/i.test(item?.designationTitle || '');
+      if (isMptc && vilTokSet.size > 0) {
+        const targetV = String(item?.assignedVillageId || item?.targetVillageId || '').trim();
+        const targetList = Array.isArray(item?.assignedVillages) ? item.assignedVillages : [];
+        const linked = [targetV, ...targetList].map(normToken).filter(Boolean);
+        if (linked.length > 0 && !linked.some((t) => vilTokSet.has(t))) return false;
+      }
+      return true;
+    })
+    .map(([id, item]) => {
+      const isMptc =
+        item?.roleKey === 'mptc' || /\bmptc\b|mandal\s*parishad\s*territorial/i.test(item?.designationTitle || '');
+      const isZptc =
+        item?.roleKey === 'zptc' || id === 'mnd_zptc' || /\bzptc\b|zilla\s*parishad\s*territorial/i.test(item?.designationTitle || '');
+      const mptcVillageLabel = String(item?.assignedVillageName || item?.assignedVillageId || panchayatId || '').trim();
+      const zptcMandalLabel = String(item?.assignedMandalName || item?.assignedMandalId || mandalId || '').trim();
+      const computedConstituency = isMptc
+        ? mptcVillageLabel
+          ? `MPTC ${mptcVillageLabel}`
+          : `MPTC ${mandalId}`
+        : isZptc
+          ? `ZPTC ${zptcMandalLabel}`
+          : `${mandalId} Mandal`;
+      return sanitizeCard(
+        isMptc || isZptc ? { ...item, constituency: computedConstituency } : item,
+        {
+          recordId: id,
+          category: 'mandal',
+          constituency: computedConstituency,
+        }
+      );
+    })
     .filter(Boolean)
     .sort((a, b) => a.orderRank - b.orderRank);
 
@@ -283,11 +345,13 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
         recordId: `wards/${wKey}`,
         roleKey: 'ward_member',
         designationTitle: 'Ward Member',
-        constituency: `Ward ${d?.assignedWard || wKey.replace(/_ward$/i, '')}`,
+        constituency: `${panchayatId} Gram Panchayat`,
         orderRank: idx + 1,
       });
       if (c) wardMembers.push(c);
     });
+  governingBody.sort((a, b) => a.orderRank - b.orderRank);
+  wardMembers.sort((a, b) => a.orderRank - b.orderRank);
 
   const panchayatStaff = [];
   Object.values(pStaffNode || {}).forEach((group) => {
@@ -298,6 +362,7 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
       if (c) panchayatStaff.push(c);
     });
   });
+  panchayatStaff.sort((a, b) => a.orderRank - b.orderRank);
 
   const sachivalayamStaff = [];
   Object.entries(sStaffNode || {}).forEach(([id, item]) => {
@@ -305,51 +370,55 @@ async function fetchPublicAdministrationFromRtdb({ districtId = '', mandalId = '
     const c = sanitizeCard(item, { recordId: id, category: 'sachivalayam_staff', designationTitle: item?.role || item?.designation || 'Secretariat Staff' });
     if (c) sachivalayamStaff.push(c);
   });
+  sachivalayamStaff.sort((a, b) => a.orderRank - b.orderRank);
 
   const chiefMinistersList = cmHistSnap?.exists()
-    ? Object.entries(cmHistSnap.val() || {})
-        .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
-        .filter(Boolean)
-        .sort((a, b) => a.serialNo - b.serialNo)
+    ? sortHistoryChronologically(
+        Object.entries(cmHistSnap.val() || {})
+          .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
+          .filter(Boolean)
+      )
     : [];
 
   const panchayatRajMinistersList = prHistSnap?.exists()
-    ? Object.entries(prHistSnap.val() || {})
-        .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
-        .filter(Boolean)
-        .sort((a, b) => a.serialNo - b.serialNo)
+    ? sortHistoryChronologically(
+        Object.entries(prHistSnap.val() || {})
+          .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
+          .filter(Boolean)
+      )
     : [];
 
   const rawSarpHist = sarpHistRaw || localNode?.sarpanchHistory || {};
-  const villageSarpanchsList = Object.entries(rawSarpHist)
+  const sarpanchEntries = Object.entries(rawSarpHist)
     .map(([k, v], i) => sanitizeHist({ recordId: k, ...v }, i))
-    .filter(Boolean)
-    .sort((a, b) => a.serialNo - b.serialNo);
+    .filter(Boolean);
 
   const liveSarpanch = localNode?.sarpanch?.details;
   if (liveSarpanch?.fullName) {
-    const alreadyListed = villageSarpanchsList.some(
-      (r) => normToken(r.fullName) === normToken(liveSarpanch.fullName)
+    const liveDisplay = formatNameWithSalutation(liveSarpanch.fullName, liveSarpanch.prefix, liveSarpanch.salutation);
+    const alreadyListed = sarpanchEntries.some(
+      (r) => normToken(r.fullName) === normToken(liveDisplay) || normToken(r.fullName) === normToken(liveSarpanch.fullName)
     );
     if (!alreadyListed) {
-      villageSarpanchsList.push(
+      sarpanchEntries.push(
         sanitizeHist(
           {
             recordId: 'sarpanch_incumbent_live',
-            serialNo: villageSarpanchsList.length + 1,
+            serialNo: sarpanchEntries.length + 1,
             era: 'Present Gram Panchayat Administration',
-            fullName: liveSarpanch.fullName,
+            fullName: liveDisplay,
             designationTitle: liveSarpanch.designationTitle || 'Sarpanch',
             termStarted: liveSarpanch.termStarted || '',
             termEnded: liveSarpanch.termEnded || 'Present',
             remarks: 'Current Sarpanch',
             isCurrent: true,
           },
-          villageSarpanchsList.length
+          sarpanchEntries.length
         )
       );
     }
   }
+  const villageSarpanchsList = sortHistoryChronologically(sarpanchEntries);
 
   return {
     location: { districtId, mandalId, panchayatId, districtName: districtId, mandalName: mandalId, panchayatName: panchayatId },
@@ -375,9 +444,36 @@ export async function fetchPublicAdministrationDirectory({
 
   const apiData = await fetchApiJsonOrNull(`${API_BASE}/api/public/administration?${qs.toString()}`);
   if (apiData) {
-    const fixCardList = (arr) =>
+    const pName = apiData.location?.panchayatName || panchayatId || '';
+    const mName = apiData.location?.mandalName || mandalId || '';
+    const fixCardList = (arr, defaultConst = '') =>
       Array.isArray(arr)
-        ? arr.map((c) => (c ? { ...c, photoUrl: resolvePublicMediaUrl(c.photoUrl, c.driveFileId) } : c))
+        ? arr
+            .map((c) => {
+              if (!c) return c;
+              const isWard =
+                c.roleKey === 'ward_member' || /ward\s*member/i.test(c.designationTitle || '');
+              const isMptc =
+                c.roleKey === 'mptc' || /\bmptc\b|mandal\s*parishad\s*territorial/i.test(c.designationTitle || '');
+              const isZptc =
+                c.roleKey === 'zptc' || c.recordId === 'mnd_zptc' || /\bzptc\b|zilla\s*parishad\s*territorial/i.test(c.designationTitle || '');
+              const constVal =
+                isWard && pName
+                  ? `${pName} Gram Panchayat`
+                  : isMptc
+                    ? `MPTC ${c.assignedVillageName || c.assignedVillageId || pName || mName}`
+                    : isZptc
+                      ? `ZPTC ${c.assignedMandalName || c.assignedMandalId || mName}`
+                      : c.constituency || defaultConst;
+              return {
+                ...c,
+                fullName: formatNameWithSalutation(c.fullName, c.prefix, c.salutation),
+                constituency: constVal,
+                photoUrl: resolvePublicMediaUrl(c.photoUrl, c.driveFileId),
+                orderRank: resolveDesignationPriority(c),
+              };
+            })
+            .sort((a, b) => a.orderRank - b.orderRank)
         : [];
     return {
       ...apiData,
@@ -389,11 +485,23 @@ export async function fetchPublicAdministrationDirectory({
         : undefined,
       districtAdministration: fixCardList(apiData.districtAdministration),
       mandalAdministration: fixCardList(apiData.mandalAdministration),
+      chiefMinistersList: apiData.chiefMinistersList
+        ? sortHistoryChronologically(apiData.chiefMinistersList)
+        : apiData.chiefMinistersList,
+      panchayatRajMinistersList: apiData.panchayatRajMinistersList
+        ? sortHistoryChronologically(apiData.panchayatRajMinistersList)
+        : apiData.panchayatRajMinistersList,
+      villageSarpanchsList: apiData.villageSarpanchsList
+        ? sortHistoryChronologically(apiData.villageSarpanchsList)
+        : apiData.villageSarpanchsList,
       panchayatAdministration: apiData.panchayatAdministration
         ? {
             ...apiData.panchayatAdministration,
             governingBody: fixCardList(apiData.panchayatAdministration.governingBody),
-            wardMembers: fixCardList(apiData.panchayatAdministration.wardMembers),
+            wardMembers: fixCardList(
+              apiData.panchayatAdministration.wardMembers,
+              pName ? `${pName} Gram Panchayat` : ''
+            ),
             panchayatStaff: fixCardList(apiData.panchayatAdministration.panchayatStaff),
             sachivalayamStaff: fixCardList(apiData.panchayatAdministration.sachivalayamStaff),
           }
@@ -454,7 +562,10 @@ export async function fetchAdministrationRecords(params = {}) {
         if (v) qs.set(k, v);
       });
       const data = await requestAdminApi(`/administration/records?${qs.toString()}`);
-      return data.records || [];
+      const list = data.records || [];
+      return String(params.level || '').startsWith('history_')
+        ? sortHistoryChronologically(list)
+        : list;
     },
     () => fetchAdministrationRecordsRtdb(params)
   );
@@ -463,11 +574,19 @@ export async function fetchAdministrationRecords(params = {}) {
 export async function saveAdministrationRecord(formData) {
   return runWithRtdbFallback(
     async () => {
-      const data = await requestAdminApi('/administration/records', {
-        method: 'POST',
-        body: formData,
-      });
-      return data.record;
+      try {
+        const data = await requestAdminApi('/administration/records', {
+          method: 'POST',
+          body: formData,
+        });
+        return data.record;
+      } catch (err) {
+        const msg = String(err?.message || '');
+        if (/only allows Sarpanch, Upa-Sarpanch/i.test(msg)) {
+          return saveAdministrationRecordRtdb(formData);
+        }
+        throw err;
+      }
     },
     () => saveAdministrationRecordRtdb(formData)
   );
